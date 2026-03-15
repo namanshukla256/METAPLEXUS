@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import DateTime, Enum, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from app.core.enums import ArtifactType, FileRole, InputType, JobStatus, RunnerMode, StepName, StepStatus
+
+
+def enum_column(enum_cls: type, name: str) -> Enum:
+    return Enum(enum_cls, name=name, native_enum=False, validate_strings=True)
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {dict[str, Any]: JSON}
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    __table_args__ = (
+        Index("ix_jobs_status", "status"),
+        Index("ix_jobs_created_at", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    sample_name: Mapped[str] = mapped_column(String(255))
+    sample_type: Mapped[str] = mapped_column(String(255))
+    host_label: Mapped[str] = mapped_column(String(255))
+    notes: Mapped[str | None] = mapped_column(Text())
+    database_key: Mapped[str] = mapped_column(String(255))
+    input_type: Mapped[InputType] = mapped_column(enum_column(InputType, "input_type"))
+    status: Mapped[JobStatus] = mapped_column(enum_column(JobStatus, "job_status"))
+    runner_mode: Mapped[RunnerMode] = mapped_column(enum_column(RunnerMode, "runner_mode"))
+    original_input_dir: Mapped[str] = mapped_column(String(512))
+    output_dir: Mapped[str] = mapped_column(String(512))
+    log_dir: Mapped[str] = mapped_column(String(512))
+    error_message: Mapped[str | None] = mapped_column(Text())
+    worker_pid: Mapped[int | None] = mapped_column(Integer())
+    attempt_count: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=datetime.utcnow)
+    queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+    )
+
+    files: Mapped[list["JobFile"]] = relationship(back_populates="job", cascade="all, delete-orphan")
+    steps: Mapped[list["JobStep"]] = relationship(back_populates="job", cascade="all, delete-orphan")
+    result: Mapped["JobResult | None"] = relationship(back_populates="job", cascade="all, delete-orphan", uselist=False)
+    taxa: Mapped[list["JobTaxon"]] = relationship(back_populates="job", cascade="all, delete-orphan")
+    artifacts: Mapped[list["JobArtifact"]] = relationship(back_populates="job", cascade="all, delete-orphan")
+
+
+class JobFile(Base):
+    __tablename__ = "job_files"
+
+    id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    role: Mapped[FileRole] = mapped_column(enum_column(FileRole, "file_role"))
+    original_name: Mapped[str] = mapped_column(String(255))
+    stored_name: Mapped[str] = mapped_column(String(255))
+    stored_path: Mapped[str] = mapped_column(String(512))
+    extension: Mapped[str] = mapped_column(String(32))
+    is_gzipped: Mapped[bool] = mapped_column(default=False, server_default="0")
+    size_bytes: Mapped[int] = mapped_column(Integer())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=datetime.utcnow)
+
+    job: Mapped[Job] = relationship(back_populates="files")
+
+
+class JobStep(Base):
+    __tablename__ = "job_steps"
+    __table_args__ = (
+        UniqueConstraint("job_id", "step_name", name="uq_job_steps_job_id_step_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    step_name: Mapped[StepName] = mapped_column(enum_column(StepName, "step_name"))
+    status: Mapped[StepStatus] = mapped_column(enum_column(StepStatus, "step_status"))
+    message: Mapped[str | None] = mapped_column(Text())
+    log_path: Mapped[str | None] = mapped_column(String(512))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    job: Mapped[Job] = relationship(back_populates="steps")
+
+
+class JobResult(Base):
+    __tablename__ = "job_results"
+    __table_args__ = (
+        UniqueConstraint("job_id", name="uq_job_results_job_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
+    total_reads: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
+    classified_reads: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
+    unclassified_reads: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
+    classified_percent: Mapped[float] = mapped_column(Float(), default=0.0, server_default="0")
+    top_taxon_name: Mapped[str | None] = mapped_column(String(255))
+    top_taxon_percent: Mapped[float | None] = mapped_column(Float())
+    dominant_group: Mapped[str | None] = mapped_column(String(255))
+    kingdom_distribution_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    phylum_distribution_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    top_taxa_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    hierarchy_flow_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    summary_notes_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+    )
+
+    job: Mapped[Job] = relationship(back_populates="result")
+
+
+class JobTaxon(Base):
+    __tablename__ = "job_taxa"
+    __table_args__ = (
+        Index("ix_job_taxa_job_id", "job_id"),
+        Index("ix_job_taxa_normalized_rank", "normalized_rank"),
+        Index("ix_job_taxa_reads_clade", "reads_clade"),
+        Index("ix_job_taxa_parent_taxon_id", "parent_taxon_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
+    taxon_id: Mapped[int | None] = mapped_column(Integer())
+    taxon_name: Mapped[str] = mapped_column(String(255))
+    rank_code: Mapped[str] = mapped_column(String(16))
+    normalized_rank: Mapped[str] = mapped_column(String(64))
+    depth: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
+    parent_taxon_id: Mapped[int | None] = mapped_column(Integer())
+    percent_of_reads: Mapped[float] = mapped_column(Float(), default=0.0, server_default="0")
+    reads_direct: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
+    reads_clade: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
+    display_order: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=datetime.utcnow)
+
+    job: Mapped[Job] = relationship(back_populates="taxa")
+
+
+class JobArtifact(Base):
+    __tablename__ = "job_artifacts"
+    __table_args__ = (
+        Index("ix_job_artifacts_job_id", "job_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
+    artifact_type: Mapped[ArtifactType] = mapped_column(enum_column(ArtifactType, "artifact_type"))
+    label: Mapped[str] = mapped_column(String(255))
+    stored_path: Mapped[str] = mapped_column(String(512))
+    mime_type: Mapped[str] = mapped_column(String(255))
+    size_bytes: Mapped[int] = mapped_column(Integer())
+    sort_order: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=datetime.utcnow)
+
+    job: Mapped[Job] = relationship(back_populates="artifacts")
+

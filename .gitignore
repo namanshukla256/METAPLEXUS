@@ -1,0 +1,33 @@
+.DS_Store
+.claude/
+
+# Environment and secrets
+.env/
+.env
+backend/.env
+
+# Python environments and caches
+myenv/
+backend/.venv/
+**/__pycache__/
+*.pyc
+
+# Python packaging outputs
+backend/build/
+backend/dist/
+backend/*.egg-info/
+
+# Node outputs
+frontend/node_modules/
+frontend/dist/
+
+# Runtime artifacts
+*.pid
+
+# Local data and generated jobs (too large for GitHub)
+data/
+backend/data/
+backend/jobs/
+
+# Archived legacy snapshot
+archived/
