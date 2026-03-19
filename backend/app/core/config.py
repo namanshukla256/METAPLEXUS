@@ -28,6 +28,16 @@ class Settings(BaseSettings):
     kraken2_threads: int = Field(default=8, alias="KRAKEN2_THREADS")
     kraken2_image: str = Field(default="staphb/kraken2:latest", alias="KRAKEN2_IMAGE")
     kraken2_platform: str | None = Field(default=None, alias="KRAKEN2_PLATFORM")
+
+    # EsViritu settings
+    esviritu_db_path: Path | None = Field(default=None, alias="ESVIRITU_DB_PATH")
+    esviritu_image: str = Field(
+        default="quay.io/biocontainers/esviritu:latest",
+        alias="ESVIRITU_IMAGE",
+    )
+    esviritu_platform: str | None = Field(default=None, alias="ESVIRITU_PLATFORM")
+    default_analysis_tools: str = Field(default="kraken2", alias="DEFAULT_ANALYSIS_TOOLS")
+
     worker_poll_seconds: float = Field(default=2.0, alias="WORKER_POLL_SECONDS")
     worker_idle_sleep_seconds: float = Field(
         default=3.0,
@@ -71,6 +81,14 @@ class Settings(BaseSettings):
         if root not in candidate.parents and candidate != root:
             raise ValueError("Resolved database path escapes KRAKEN2_DB_ROOT.")
         return candidate
+
+    def resolve_esviritu_db(self) -> Path | None:
+        if self.esviritu_db_path is None:
+            return None
+        resolved = self.esviritu_db_path.resolve()
+        if not resolved.exists():
+            return None
+        return resolved
 
 
 @lru_cache(maxsize=1)

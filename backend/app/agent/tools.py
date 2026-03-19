@@ -174,7 +174,8 @@ def create_tools(session_factory: sessionmaker) -> list:
                     job = session.query(Job).filter(Job.sample_name.ilike(f"%{jid}%")).first()
                 if not job:
                     return f"Job not found: '{jid}'"
-                rows.append((job, job.result))
+                primary_result = job.results[0] if job.results else None
+                rows.append((job, primary_result))
 
             lines = ["Comparison of jobs:"]
             lines.append("")

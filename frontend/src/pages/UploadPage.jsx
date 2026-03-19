@@ -18,6 +18,7 @@ export function UploadPage() {
   const batchMutation = useBatchCreateMutation();
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [mode, setMode] = useState("single");
+  const [analysisTools, setAnalysisTools] = useState(["kraken2"]);
   const [formValues, setFormValues] = useState({
     sample_name: "",
     sample_type: "Control",
@@ -28,11 +29,25 @@ export function UploadPage() {
 
   // Batch state
   const [batchMetadata, setBatchMetadata] = useState([]);
-  const [sharedDefaults, setSharedDefaults] = useState({ sample_type: "WGS", host_label: "None", database_key: "" });
+  const [sharedDefaults, setSharedDefaults] = useState({ sample_type: "WGS", host_label: "None", database_key: "", analysis_tools: ["kraken2"] });
   const [batchResult, setBatchResult] = useState(null);
 
   const analysis = useMemo(() => analyseSelectedFiles(selectedFiles), [selectedFiles]);
   const batchAnalysis = useMemo(() => analyseBatchFiles(selectedFiles), [selectedFiles]);
+
+  const hasKraken2 = analysisTools.includes("kraken2");
+  const hasEsviritu = analysisTools.includes("esviritu");
+  const esvirituAvailable = databasesQuery.data?.esviritu_available ?? false;
+
+  function toggleTool(tool) {
+    setAnalysisTools((prev) => {
+      if (prev.includes(tool)) {
+        const next = prev.filter((t) => t !== tool);
+        return next.length > 0 ? next : prev; // at least one must be selected
+      }
+      return [...prev, tool];
+    });
+  }
 
   // Auto-detect mode
   useEffect(() => {
@@ -45,6 +60,7 @@ export function UploadPage() {
         sample_type: sharedDefaults.sample_type,
         host_label: sharedDefaults.host_label,
         database_key: defaultDb,
+        analysis_tools: sharedDefaults.analysis_tools,
         read_1_filename: p.r1?.name || "",
         read_2_filename: p.r2?.name || null,
       })));
@@ -81,6 +97,7 @@ export function UploadPage() {
     formData.set("host_label", formValues.host_label);
     formData.set("notes", formValues.notes);
     formData.set("database_key", formValues.database_key);
+    formData.set("analysis_tools", analysisTools.join(","));
     formData.set("read_1", analysis.fileMap.read_1 || analysis.fileMap.read_2);
     if (analysis.fileMap.read_2) formData.set("read_2", analysis.fileMap.read_2);
     await createJobMutation.mutateAsync(formData);
@@ -105,18 +122,23 @@ export function UploadPage() {
   }
 
   const canSingleSubmit =
-    analysis.canSubmit && formValues.sample_name.trim() && formValues.database_key && !createJobMutation.isPending;
+    analysis.canSubmit &&
+    formValues.sample_name.trim() &&
+    (hasKraken2 ? formValues.database_key : true) &&
+    analysisTools.length > 0 &&
+    !createJobMutation.isPending;
 
   const canBatchSubmit =
     batchAnalysis.pairs.length > 0 &&
-    batchMetadata.every((m) => m.sample_name && m.database_key) &&
+    batchMetadata.every((m) => m.sample_name && (hasKraken2 ? m.database_key : true)) &&
     !batchMutation.isPending;
 
   if (databasesQuery.isLoading) {
     return <div className="panel-note">Loading configured databases...</div>;
   }
 
-  if (!databasesQuery.data?.items?.length) {
+  // Only block if Kraken2 is selected and no databases exist
+  if (hasKraken2 && !databasesQuery.data?.items?.length) {
     return (
       <EmptyState
         title="No Kraken2 databases found"
@@ -132,6 +154,33 @@ export function UploadPage() {
         <UploadDropzone onFilesSelected={(files) => { setSelectedFiles(Array.from(files || [])); setBatchResult(null); }} />
         <div className="panel-note">
           Drop 1-2 files for single sample, or multiple paired files for batch upload.
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-title">Analysis Tools</div>
+        <div className="tool-selector">
+          <label className="tool-toggle">
+            <input
+              type="checkbox"
+              checked={hasKraken2}
+              onChange={() => toggleTool("kraken2")}
+            />
+            <span className="tool-toggle-label">Kraken2</span>
+            <span className="tool-toggle-desc">Taxonomic classification</span>
+          </label>
+          <label className={`tool-toggle${!esvirituAvailable ? " disabled" : ""}`}>
+            <input
+              type="checkbox"
+              checked={hasEsviritu}
+              onChange={() => toggleTool("esviritu")}
+              disabled={!esvirituAvailable}
+            />
+            <span className="tool-toggle-label">EsViritu</span>
+            <span className="tool-toggle-desc">
+              {esvirituAvailable ? "Viral detection & quantification" : "Database not configured"}
+            </span>
+          </label>
         </div>
       </section>
 
@@ -193,12 +242,14 @@ export function UploadPage() {
                 <span className="field-label">Sample name</span>
                 <input className="text-input" name="sample_name" value={formValues.sample_name} onChange={updateField} />
               </label>
-              <label className="field">
-                <span className="field-label">Database</span>
-                <select className="select-input" name="database_key" value={formValues.database_key} onChange={updateField}>
-                  {databasesQuery.data.items.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
-                </select>
-              </label>
+              {hasKraken2 && (
+                <label className="field">
+                  <span className="field-label">Database</span>
+                  <select className="select-input" name="database_key" value={formValues.database_key} onChange={updateField}>
+                    {(databasesQuery.data?.items || []).map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
+                  </select>
+                </label>
+              )}
               <label className="field">
                 <span className="field-label">Sample type</span>
                 <select className="select-input" name="sample_type" value={formValues.sample_type} onChange={updateField}>
@@ -236,9 +287,15 @@ export function UploadPage() {
                 <strong>{analysis.errors.length ? "Needs attention" : analysis.items.length ? "Passed" : "Pending"}</strong>
               </div>
               <div className="sequence-row">
-                <span>Database</span>
-                <strong>{formValues.database_key || "Not selected"}</strong>
+                <span>Analysis tools</span>
+                <strong>{analysisTools.map(t => t === "kraken2" ? "Kraken2" : "EsViritu").join(", ")}</strong>
               </div>
+              {hasKraken2 && (
+                <div className="sequence-row">
+                  <span>Database</span>
+                  <strong>{formValues.database_key || "Not selected"}</strong>
+                </div>
+              )}
             </div>
           </section>
         </section>

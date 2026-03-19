@@ -45,6 +45,7 @@ def health(
     settings: Settings = Depends(get_app_settings),
 ) -> HealthResponse:
     session.execute(text("SELECT 1"))
+    esviritu_db = settings.resolve_esviritu_db()
     return HealthResponse(
         status="ok",
         database_ok=True,
@@ -52,6 +53,9 @@ def health(
         data_dir=str(settings.data_dir.resolve()),
         database_url=settings.database_url,
         kraken2_db_root=str(settings.kraken2_db_root.resolve()),
+        esviritu_db_path=str(settings.esviritu_db_path) if settings.esviritu_db_path else None,
+        esviritu_available=esviritu_db is not None,
+        esviritu_image=settings.esviritu_image,
     )
 
 
@@ -83,12 +87,14 @@ def jobs_create(
     sample_type: str = Form(...),
     host_label: str = Form(...),
     notes: str | None = Form(default=None),
-    database_key: str = Form(...),
+    database_key: str = Form(default=""),
+    analysis_tools: str = Form(default="kraken2"),
     read_1: UploadFile = File(...),
     read_2: UploadFile | None = File(default=None),
     session: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> JobDetailResponse:
+    tools_list = [t.strip() for t in analysis_tools.split(",") if t.strip()]
     job = create_job(
         session,
         settings,
@@ -99,6 +105,7 @@ def jobs_create(
         database_key=database_key,
         read_1=read_1,
         read_2=read_2,
+        analysis_tools=tools_list,
     )
     return build_job_detail(job)
 
@@ -166,9 +173,10 @@ def results_table(
     rank: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=500),
+    tool: str = Query(default="kraken2"),
     session: Session = Depends(get_db),
 ) -> ResultsTableResponse:
-    return get_results_table(session, job_id, search=search, rank=rank, page=page, page_size=page_size)
+    return get_results_table(session, job_id, search=search, rank=rank, page=page, page_size=page_size, tool_source=tool)
 
 
 @router.get("/compare", response_model=CompareResponse)

@@ -30,6 +30,7 @@ class Job(Base):
     host_label: Mapped[str] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text())
     database_key: Mapped[str] = mapped_column(String(255))
+    analysis_tools: Mapped[dict[str, Any]] = mapped_column(JSON, default=lambda: ["kraken2"])
     input_type: Mapped[InputType] = mapped_column(enum_column(InputType, "input_type"))
     status: Mapped[JobStatus] = mapped_column(enum_column(JobStatus, "job_status"))
     runner_mode: Mapped[RunnerMode] = mapped_column(enum_column(RunnerMode, "runner_mode"))
@@ -53,7 +54,7 @@ class Job(Base):
 
     files: Mapped[list["JobFile"]] = relationship(back_populates="job", cascade="all, delete-orphan")
     steps: Mapped[list["JobStep"]] = relationship(back_populates="job", cascade="all, delete-orphan")
-    result: Mapped["JobResult | None"] = relationship(back_populates="job", cascade="all, delete-orphan", uselist=False)
+    results: Mapped[list["JobResult"]] = relationship(back_populates="job", cascade="all, delete-orphan")
     taxa: Mapped[list["JobTaxon"]] = relationship(back_populates="job", cascade="all, delete-orphan")
     artifacts: Mapped[list["JobArtifact"]] = relationship(back_populates="job", cascade="all, delete-orphan")
 
@@ -96,11 +97,14 @@ class JobStep(Base):
 class JobResult(Base):
     __tablename__ = "job_results"
     __table_args__ = (
-        UniqueConstraint("job_id", name="uq_job_results_job_id"),
+        UniqueConstraint("job_id", "tool_source", name="uq_job_results_job_tool"),
     )
 
     id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
+    tool_source: Mapped[str] = mapped_column(String(32), default="kraken2", server_default="kraken2")
+
+    # Shared metrics
     total_reads: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
     classified_reads: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
     unclassified_reads: Mapped[int] = mapped_column(Integer(), default=0, server_default="0")
@@ -108,11 +112,20 @@ class JobResult(Base):
     top_taxon_name: Mapped[str | None] = mapped_column(String(255))
     top_taxon_percent: Mapped[float | None] = mapped_column(Float())
     dominant_group: Mapped[str | None] = mapped_column(String(255))
+
+    # Kraken2-specific JSON payloads
     kingdom_distribution_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     phylum_distribution_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     top_taxa_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     hierarchy_flow_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     summary_notes_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+    # EsViritu-specific columns (nullable, only populated for esviritu results)
+    virus_count: Mapped[int | None] = mapped_column(Integer())
+    total_filtered_reads: Mapped[int | None] = mapped_column(Integer())
+    detected_viruses_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    coverage_summary_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -121,7 +134,7 @@ class JobResult(Base):
         onupdate=datetime.utcnow,
     )
 
-    job: Mapped[Job] = relationship(back_populates="result")
+    job: Mapped[Job] = relationship(back_populates="results")
 
 
 class JobTaxon(Base):
@@ -131,10 +144,12 @@ class JobTaxon(Base):
         Index("ix_job_taxa_normalized_rank", "normalized_rank"),
         Index("ix_job_taxa_reads_clade", "reads_clade"),
         Index("ix_job_taxa_parent_taxon_id", "parent_taxon_id"),
+        Index("ix_job_taxa_tool_source", "job_id", "tool_source"),
     )
 
     id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
+    tool_source: Mapped[str] = mapped_column(String(32), default="kraken2", server_default="kraken2")
     taxon_id: Mapped[int | None] = mapped_column(Integer())
     taxon_name: Mapped[str] = mapped_column(String(255))
     rank_code: Mapped[str] = mapped_column(String(16))

@@ -24,6 +24,11 @@ class InputType(str, Enum):
     PAIRED_END = "paired_end"
 
 
+class AnalysisTool(str, Enum):
+    KRAKEN2 = "kraken2"
+    ESVIRITU = "esviritu"
+
+
 class FileRole(str, Enum):
     READ_1 = "read_1"
     READ_2 = "read_2"
@@ -31,6 +36,8 @@ class FileRole(str, Enum):
     OUTPUT = "output"
     LOG = "log"
     DERIVED_JSON = "derived_json"
+    ESVIRITU_REPORT = "esviritu_report"
+    ESVIRITU_OUTPUT = "esviritu_output"
     OTHER = "other"
 
 
@@ -39,6 +46,8 @@ class ArtifactType(str, Enum):
     OUTPUT = "output"
     LOG = "log"
     DERIVED_JSON = "derived_json"
+    ESVIRITU_REPORT = "esviritu_report"
+    ESVIRITU_OUTPUT = "esviritu_output"
     OTHER = "other"
 
 
@@ -52,5 +61,7 @@ class StepName(str, Enum):
     QUEUE = "queue"
     KRAKEN2 = "kraken2"
     PARSE = "parse"
+    ESVIRITU = "esviritu"
+    PARSE_ESVIRITU = "parse_esviritu"
     PUBLISH = "publish"
 

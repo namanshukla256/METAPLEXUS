@@ -2154,3 +2154,125 @@ textarea {
     align-items: stretch;
   }
 }
+
+/* ── Tool Selector ─────────────────────────────── */
+
+.tool-selector {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tool-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  background: var(--surface);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.tool-toggle:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tool-toggle.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tool-toggle input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
+
+.tool-toggle-label {
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.tool-toggle-desc {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+
+/* ── Tool Tabs ────────────────────────────────── */
+
+.tool-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface-soft);
+  border-radius: var(--radius);
+  width: fit-content;
+}
+
+.tool-tab {
+  padding: 8px 20px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.tool-tab:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.tool-tab.active {
+  background: var(--surface-strong);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* ── EsViritu Results ─────────────────────────── */
+
+.virus-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
+.virus-table th {
+  text-align: left;
+  padding: 8px 12px;
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-soft);
+  border-bottom: 2px solid var(--line);
+  cursor: pointer;
+  user-select: none;
+}
+
+.virus-table th:hover {
+  color: var(--text);
+}
+
+.virus-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--text);
+}
+
+.virus-table tr:hover td {
+  background: var(--surface-soft);
+}

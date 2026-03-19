@@ -5,6 +5,7 @@ import { ActionBar } from "../components/ActionBar";
 import { ArtifactList } from "../components/ArtifactList";
 import { CompositionOverview } from "../components/CompositionOverview";
 import { EmptyState } from "../components/EmptyState";
+import { EsVirituResults } from "../components/EsVirituResults";
 import { LoadingState } from "../components/LoadingState";
 import { MetricCard } from "../components/MetricCard";
 import { ResultTable } from "../components/ResultTable";
@@ -14,12 +15,22 @@ import { TaxonomySankey } from "../components/TaxonomySankey";
 import { ACTIVE_JOB_STATUSES, useDeleteJobMutation, useJobDetailQuery, useResultsSummaryQuery, useResultsTableQuery, useRetryJobMutation } from "../hooks/queries";
 import { formatNumber, formatPercent } from "../lib/format";
 
+const STEP_DISPLAY = {
+  upload: "Upload",
+  queue: "Queue",
+  kraken2: "Kraken2",
+  parse: "Parse",
+  esviritu: "EsViritu",
+  parse_esviritu: "Parse EsViritu",
+  publish: "Publish",
+};
+
 function StepTrail({ steps }) {
   return (
     <div className="step-grid">
       {steps.map((step) => (
         <div key={step.step_name} className={`step-card step-${step.status}`}>
-          <div className="step-name">{step.step_name}</div>
+          <div className="step-name">{STEP_DISPLAY[step.step_name] || step.step_name}</div>
           <div className="step-message">{step.message || "Waiting\u2026"}</div>
         </div>
       ))}
@@ -32,6 +43,7 @@ export function JobResultsPage() {
   const [search, setSearch] = useState("");
   const [rank, setRank] = useState("");
   const [page, setPage] = useState(1);
+  const [activeTool, setActiveTool] = useState(null);
   const deferredSearch = useDeferredValue(search);
   const navigate = useNavigate();
   const retryMutation = useRetryJobMutation();
@@ -49,6 +61,12 @@ export function JobResultsPage() {
 
   const resultsEnabled = jobQuery.data?.status === "complete";
   const resultsQuery = useResultsSummaryQuery(id, { enabled: resultsEnabled });
+
+  // Determine active tool for table query
+  const tools = jobQuery.data?.analysis_tools || ["kraken2"];
+  const currentTool = activeTool || tools[0];
+  const showTabs = tools.length > 1;
+
   const tableQuery = useResultsTableQuery(
     {
       jobId: id,
@@ -56,6 +74,7 @@ export function JobResultsPage() {
       rank,
       page,
       pageSize: 25,
+      tool: currentTool,
     },
     { enabled: resultsEnabled },
   );
@@ -117,7 +136,8 @@ export function JobResultsPage() {
             <div>
               <div className="panel-title">{job.sample_name}</div>
               <div className="panel-note">
-                {job.sample_type} \u00B7 {job.database_key}
+                {job.sample_type} &middot; {(job.analysis_tools || ["kraken2"]).map(t => t === "kraken2" ? "Kraken2" : "EsViritu").join(" + ")}
+                {job.database_key ? ` \u00B7 ${job.database_key}` : ""}
               </div>
             </div>
             <StatusBadge status={job.status} />
@@ -154,84 +174,144 @@ export function JobResultsPage() {
   }
 
   const results = resultsQuery.data;
+  const toolResults = results.tool_results || {};
+  const kraken2Result = toolResults.kraken2;
+  const esvirituResult = toolResults.esviritu;
 
   return (
     <div className="page-stack">
-      {/* Header + Composition Overview + Metrics */}
+      {/* Header */}
       <section className="panel">
         <div className="panel-title-row">
           <div>
             <div className="panel-title">{job.sample_name}</div>
             <div className="panel-note">
-              {job.sample_type} &middot; {job.host_label} &middot; {job.database_key}
+              {job.sample_type} &middot; {job.host_label}
+              {job.database_key ? ` \u00B7 ${job.database_key}` : ""}
+              {" \u00B7 "}
+              {tools.map(t => t === "kraken2" ? "Kraken2" : "EsViritu").join(" + ")}
             </div>
           </div>
           <StatusBadge status={job.status} />
         </div>
-
-        <CompositionOverview
-          topTaxa={results.top_taxa}
-          classificationOverview={results.classification_overview}
-        />
-
-        <div className="metrics-grid">
-          <MetricCard
-            label="Total reads"
-            value={formatNumber(results.summary_metrics.total_reads)}
-            detail="Parsed from Kraken2 report"
-            tone="info"
-          />
-          <MetricCard
-            label="Classified reads"
-            value={formatNumber(results.summary_metrics.classified_reads)}
-            detail={`${formatPercent(results.summary_metrics.classified_percent, 2)} classified`}
-            tone="success"
-          />
-          <MetricCard
-            label="Unclassified reads"
-            value={formatNumber(results.summary_metrics.unclassified_reads)}
-            detail="Reads left outside classified taxa"
-            tone="warning"
-          />
-          <MetricCard
-            label="Top taxon"
-            value={results.summary_metrics.top_taxon_name || "\u2014"}
-            detail={formatPercent(results.summary_metrics.top_taxon_percent, 2)}
-            tone="accent"
-          />
-        </div>
       </section>
 
-      {/* Action Bar */}
-      <ActionBar artifacts={results.artifact_links} jobId={id} onDelete={handleDelete} />
+      {/* Tool Tabs (only when multiple tools) */}
+      {showTabs && (
+        <div className="tool-tabs">
+          {tools.map((t) => (
+            <button
+              key={t}
+              className={`tool-tab${currentTool === t ? " active" : ""}`}
+              onClick={() => {
+                setActiveTool(t);
+                setPage(1);
+                setSearch("");
+                setRank("");
+              }}
+            >
+              {t === "kraken2" ? "Kraken2" : "EsViritu"}
+            </button>
+          ))}
+        </div>
+      )}
 
-      {/* Sample Composition — horizontal bar chart */}
-      <SampleComposition topTaxa={results.top_taxa} jobId={id} />
+      {/* Kraken2 Results */}
+      {currentTool === "kraken2" && kraken2Result && (
+        <>
+          <section className="panel">
+            <CompositionOverview
+              topTaxa={kraken2Result.top_taxa}
+              classificationOverview={kraken2Result.classification_overview}
+            />
+            <div className="metrics-grid">
+              <MetricCard
+                label="Total reads"
+                value={formatNumber(kraken2Result.summary_metrics.total_reads)}
+                detail="Parsed from Kraken2 report"
+                tone="info"
+              />
+              <MetricCard
+                label="Classified reads"
+                value={formatNumber(kraken2Result.summary_metrics.classified_reads)}
+                detail={`${formatPercent(kraken2Result.summary_metrics.classified_percent, 2)} classified`}
+                tone="success"
+              />
+              <MetricCard
+                label="Unclassified reads"
+                value={formatNumber(kraken2Result.summary_metrics.unclassified_reads)}
+                detail="Reads left outside classified taxa"
+                tone="warning"
+              />
+              <MetricCard
+                label="Top taxon"
+                value={kraken2Result.summary_metrics.top_taxon_name || "\u2014"}
+                detail={formatPercent(kraken2Result.summary_metrics.top_taxon_percent, 2)}
+                tone="accent"
+              />
+            </div>
+          </section>
 
-      {/* Taxonomic Chart of Classified Reads */}
-      <TaxonomySankey items={results.hierarchy_flow} />
+          <ActionBar artifacts={results.artifact_links} jobId={id} onDelete={handleDelete} />
+          <SampleComposition topTaxa={kraken2Result.top_taxa} jobId={id} />
+          <TaxonomySankey items={kraken2Result.hierarchy_flow} />
 
-      {/* Complete Result Table — enhanced */}
-      <ResultTable
-        items={tableQuery.data?.items || []}
-        loading={tableQuery.isLoading}
-        search={search}
-        rank={rank}
-        page={page}
-        pageSize={25}
-        total={tableQuery.data?.total || 0}
-        totalReads={results.summary_metrics.total_reads}
-        onSearchChange={(value) => {
-          setSearch(value);
-          setPage(1);
-        }}
-        onRankChange={(value) => {
-          setRank(value);
-          setPage(1);
-        }}
-        onPageChange={setPage}
-        jobId={id}
-      />
+          <ResultTable
+            items={tableQuery.data?.items || []}
+            loading={tableQuery.isLoading}
+            search={search}
+            rank={rank}
+            page={page}
+            pageSize={25}
+            total={tableQuery.data?.total || 0}
+            totalReads={kraken2Result.summary_metrics.total_reads}
+            onSearchChange={(value) => { setSearch(value); setPage(1); }}
+            onRankChange={(value) => { setRank(value); setPage(1); }}
+            onPageChange={setPage}
+            jobId={id}
+          />
+        </>
+      )}
+
+      {/* EsViritu Results */}
+      {currentTool === "esviritu" && (
+        <>
+          <EsVirituResults toolResult={esvirituResult} />
+          <ActionBar artifacts={results.artifact_links} jobId={id} onDelete={handleDelete} />
+        </>
+      )}
+
+      {/* Fallback: single Kraken2 tool with backward-compatible flat fields */}
+      {currentTool === "kraken2" && !kraken2Result && results.summary_metrics?.total_reads && (
+        <>
+          <section className="panel">
+            <CompositionOverview
+              topTaxa={results.top_taxa}
+              classificationOverview={results.classification_overview}
+            />
+            <div className="metrics-grid">
+              <MetricCard label="Total reads" value={formatNumber(results.summary_metrics.total_reads)} detail="Parsed from Kraken2 report" tone="info" />
+              <MetricCard label="Classified reads" value={formatNumber(results.summary_metrics.classified_reads)} detail={`${formatPercent(results.summary_metrics.classified_percent, 2)} classified`} tone="success" />
+              <MetricCard label="Unclassified reads" value={formatNumber(results.summary_metrics.unclassified_reads)} detail="Reads left outside classified taxa" tone="warning" />
+              <MetricCard label="Top taxon" value={results.summary_metrics.top_taxon_name || "\u2014"} detail={formatPercent(results.summary_metrics.top_taxon_percent, 2)} tone="accent" />
+            </div>
+          </section>
+          <ActionBar artifacts={results.artifact_links} jobId={id} onDelete={handleDelete} />
+          <SampleComposition topTaxa={results.top_taxa} jobId={id} />
+          <TaxonomySankey items={results.hierarchy_flow} />
+          <ResultTable
+            items={tableQuery.data?.items || []}
+            loading={tableQuery.isLoading}
+            search={search} rank={rank} page={page} pageSize={25}
+            total={tableQuery.data?.total || 0}
+            totalReads={results.summary_metrics.total_reads}
+            onSearchChange={(v) => { setSearch(v); setPage(1); }}
+            onRankChange={(v) => { setRank(v); setPage(1); }}
+            onPageChange={setPage}
+            jobId={id}
+          />
+        </>
+      )}
 
       {/* Artifacts */}
       <section className="panel">

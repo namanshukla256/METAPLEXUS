@@ -5,7 +5,8 @@ class BatchSampleEntry(ApiModel):
     sample_name: str
     sample_type: str
     host_label: str
-    database_key: str
+    database_key: str = ""
+    analysis_tools: list[str] = ["kraken2"]
     notes: str | None = None
     read_1_filename: str
     read_2_filename: str | None = None
