@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -89,6 +91,7 @@ def jobs_create(
     notes: str | None = Form(default=None),
     database_key: str = Form(default=""),
     analysis_tools: str = Form(default="kraken2"),
+    input_type: str | None = Form(default=None),
     read_1: UploadFile = File(...),
     read_2: UploadFile | None = File(default=None),
     session: Session = Depends(get_db),
@@ -106,6 +109,7 @@ def jobs_create(
         read_1=read_1,
         read_2=read_2,
         analysis_tools=tools_list,
+        input_type_override=input_type,
     )
     return build_job_detail(job)
 
@@ -159,6 +163,78 @@ def jobs_artifact_download(
     session: Session = Depends(get_db),
 ):
     return get_artifact_download(session, job_id, artifact_id)
+
+
+@router.get("/jobs/{job_id}/esviritu-download")
+def esviritu_download_zip(
+    job_id: str,
+    session: Session = Depends(get_db),
+):
+    """Download all EsViritu output files as a single ZIP archive."""
+    import io
+    import zipfile
+    from fastapi.responses import StreamingResponse
+    job = get_job_or_404(session, job_id)
+    esv_dir = Path(job.output_dir).resolve() / "esviritu"
+    if not esv_dir.exists():
+        raise ApiError(status_code=404, code="no_esviritu_output", message="No EsViritu output found for this job.")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for fpath in sorted(esv_dir.rglob("*")):
+            if fpath.is_file():
+                arcname = fpath.relative_to(esv_dir)
+                zf.write(fpath, arcname)
+    buf.seek(0)
+    filename = f"{job.sample_name}_esviritu_results.zip"
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/jobs/{job_id}/esviritu-report")
+def esviritu_html_report(
+    job_id: str,
+    session: Session = Depends(get_db),
+):
+    """Serve the EsViritu interactive HTML report for iframe embedding."""
+    from fastapi.responses import HTMLResponse
+    job = get_job_or_404(session, job_id)
+    output_dir = Path(job.output_dir) / "esviritu"
+    # Try known HTML report patterns
+    for pattern in [
+        f"{job.sample_name}_EsViritu_reactable.html",
+        f"{job.sample_name}.batch_detected_viruses.html",
+    ]:
+        html_path = output_dir / pattern
+        if html_path.exists():
+            content = html_path.read_text(encoding="utf-8")
+            # Rewrite relative asset paths to use the API endpoint
+            files_dir = f"{job.sample_name}_EsViritu_reactable_files"
+            api_base = f"/api/v1/jobs/{job_id}/esviritu-report-files"
+            content = content.replace(f"{files_dir}/", f"{api_base}/")
+            return HTMLResponse(content=content)
+    raise ApiError(status_code=404, code="report_not_found", message="EsViritu HTML report not found for this job.")
+
+
+@router.get("/jobs/{job_id}/esviritu-report-files/{file_path:path}")
+def esviritu_report_static(
+    job_id: str,
+    file_path: str,
+    session: Session = Depends(get_db),
+):
+    """Serve static assets referenced by the EsViritu HTML report (CSS, JS, etc.)."""
+    from fastapi.responses import FileResponse as StaticFileResponse
+    job = get_job_or_404(session, job_id)
+    output_dir = Path(job.output_dir).resolve() / "esviritu"
+    # Find the _files directory
+    target = (output_dir / f"{job.sample_name}_EsViritu_reactable_files" / file_path).resolve()
+    if not target.exists() or output_dir not in target.parents:
+        raise ApiError(status_code=404, code="file_not_found", message="Report asset not found.")
+    import mimetypes
+    mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    return StaticFileResponse(path=target, media_type=mime)
 
 
 @router.get("/results/{job_id}", response_model=ResultsSummaryResponse)

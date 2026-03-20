@@ -20,6 +20,7 @@ class ToolResultSummary(ApiModel):
     top_viruses: list[dict] = Field(default_factory=list)
     family_distribution: list[dict] = Field(default_factory=list)
     detected_viruses: list[dict] = Field(default_factory=list)
+    html_report_url: str | None = None
 
 
 class ResultsSummaryResponse(ApiModel):

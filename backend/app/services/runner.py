@@ -103,7 +103,7 @@ def run_mock_job(job: Job, settings: Settings, log_path: Path) -> tuple[Path, Pa
     log_path.write_text(
         "\n".join(
             [
-                "MetaPlexus mock runner",
+                "S2A-bio mock runner",
                 f"job_id={job.id}",
                 f"sample_name={job.sample_name}",
                 f"runner_mode={job.runner_mode.value}",
@@ -141,6 +141,7 @@ def run_kraken2_job(
             return_code = process.poll()
             if return_code is not None:
                 break
+            session.expire_all()
             cancel_requested_at = session.execute(
                 select(Job.cancel_requested_at).where(Job.id == job.id)
             ).scalar_one()

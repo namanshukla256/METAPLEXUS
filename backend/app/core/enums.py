@@ -22,6 +22,7 @@ class StepStatus(str, Enum):
 class InputType(str, Enum):
     SINGLE_END = "single_end"
     PAIRED_END = "paired_end"
+    LONG_READ = "long_read"
 
 
 class AnalysisTool(str, Enum):

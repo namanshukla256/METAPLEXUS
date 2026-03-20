@@ -1,11 +1,14 @@
-# MetaPlexus
+# S2A-bio
 
-MetaPlexus is a local metagenomics workflow app with:
+S2A-bio (Sequence to Analysis for Biology) is a local metagenomics and viromics workflow app with:
 
 - A FastAPI backend (`backend/`)
-- A background worker for analysis jobs (`metaplexus-worker`)
+- A background worker for analysis jobs (`s2a-bio-worker`)
 - A React + Vite frontend (`frontend/`)
-- Kraken2 execution through Docker (`staphb/kraken2:latest`)
+- Kraken2 for taxonomic classification via Docker (`staphb/kraken2:latest`)
+- EsViritu for viral detection and quantification via Docker (`s2a-bio/esviritu:latest`)
+- Support for short-read (Illumina paired/single-end) and long-read (ONT/PacBio) FASTQ input
+- Dark/light mode UI with per-job tool selection
 
 This guide is written for first-time users so you can run everything on your machine step by step.
 
@@ -51,6 +54,29 @@ This script will:
 - Pull Docker image `staphb/kraken2:latest`
 - Create `backend/.env` from `backend/.env.example` (if missing)
 
+### EsViritu Setup (Optional)
+
+To enable the EsViritu viral detection tool:
+
+1. Build the native Docker image (required for Apple Silicon):
+
+```bash
+docker build -t s2a-bio/esviritu:latest docker/esviritu/
+```
+
+2. Download the EsViritu database (~400 MB):
+
+```bash
+bash scripts/setup_esviritu_db.sh
+```
+
+3. Verify `backend/.env` has:
+
+```env
+ESVIRITU_DB_PATH=../data/esviritu_DB/v3.2.4
+ESVIRITU_IMAGE=s2a-bio/esviritu:latest
+```
+
 ## 4. Configure Environment Variables
 
 Open `backend/.env` and set your API key.
@@ -86,7 +112,7 @@ Terminal 1 (backend API):
 ```bash
 source myenv/bin/activate
 cd backend
-metaplexus-api
+s2a-bio-api
 ```
 
 Terminal 2 (worker):
@@ -94,7 +120,7 @@ Terminal 2 (worker):
 ```bash
 source myenv/bin/activate
 cd backend
-metaplexus-worker
+s2a-bio-worker
 ```
 
 Terminal 3 (frontend):
@@ -106,7 +132,27 @@ npm run dev
 
 Open: `http://127.0.0.1:5173`
 
-## 6. Seed Demo Data (Optional)
+## 6. Using the App
+
+### Upload and Analyze
+
+1. Go to **Upload / Import**
+2. Drop FASTQ files (`.fastq`, `.fq`, `.fastq.gz`, `.fq.gz`)
+3. Select analysis tools: **Kraken2**, **EsViritu**, or both
+4. Select read type: **Short Read** (Illumina) or **Long Read** (ONT/PacBio)
+5. Fill in sample metadata and submit
+
+### View Results
+
+- **Kraken2**: Taxonomic classification with composition charts and full result table
+- **EsViritu**: Viral detection with RPKMF, coverage, and identity metrics
+- When both tools are selected, results appear in separate tabs
+
+### Compare Samples
+
+Select 2-5 completed jobs for side-by-side comparison with stacked bar charts and diversity indices.
+
+## 7. Seed Demo Data (Optional)
 
 Fast mock fixtures (no real Kraken2 run):
 
@@ -121,21 +167,6 @@ env PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin \
   ./myenv/bin/python backend/scripts/seed_jobs.py --mode real --replace-existing
 ```
 
-## 7. Local QA (Optional)
-
-Quick mock QA:
-
-```bash
-./myenv/bin/python backend/scripts/run_local_qa.py --mode mock --replace-existing
-```
-
-Real Kraken2 QA:
-
-```bash
-env PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin \
-  ./myenv/bin/python backend/scripts/run_local_qa.py --mode kraken2 --replace-existing
-```
-
 ## 8. Stop Everything
 
 Use the helper:
@@ -148,29 +179,29 @@ Or stop manually with `Ctrl+C` in each terminal.
 
 ## 9. Common Issues
 
-- Docker not running:
-  - Start Docker Desktop, then retry.
-- Port already in use:
-  - Run `bash scripts/stop_local.sh`, then restart.
-- Missing API key errors for chat:
-  - Ensure `backend/.env` has a valid provider and key.
-- Frontend cannot call backend:
-  - Confirm backend is on `127.0.0.1:8000` and frontend is on `127.0.0.1:5173`.
+- **Docker not running**: Start Docker Desktop, then retry.
+- **Port already in use**: Run `bash scripts/stop_local.sh`, then restart.
+- **Missing API key errors for chat**: Ensure `backend/.env` has a valid provider and key.
+- **Frontend cannot call backend**: Confirm backend is on `127.0.0.1:8000` and frontend is on `127.0.0.1:5173`.
+- **EsViritu segfault on Apple Silicon**: Make sure you built the native image with `docker build -t s2a-bio/esviritu:latest docker/esviritu/` and that `ESVIRITU_PLATFORM` is NOT set in `.env`.
 
 ## 10. Useful Commands
 
 ```bash
 # Backend only
-source myenv/bin/activate && cd backend && metaplexus-api
+source myenv/bin/activate && cd backend && s2a-bio-api
 
 # Worker only
-source myenv/bin/activate && cd backend && metaplexus-worker
+source myenv/bin/activate && cd backend && s2a-bio-worker
 
 # Frontend only
 cd frontend && npm run dev
 
 # Backend migrations
 source myenv/bin/activate && cd backend && alembic upgrade head
+
+# Build EsViritu Docker image (native arm64)
+docker build -t s2a-bio/esviritu:latest docker/esviritu/
 ```
 
 ## 11. Security Note

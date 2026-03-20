@@ -10,7 +10,7 @@ from app.core.enums import RunnerMode
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = BACKEND_DIR.parent
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data"
-DEFAULT_DATABASE_URL = f"sqlite:///{(DEFAULT_DATA_DIR / 'metaplexus.db').resolve()}"
+DEFAULT_DATABASE_URL = f"sqlite:///{(DEFAULT_DATA_DIR / 's2a-bio.db').resolve()}"
 
 
 class Settings(BaseSettings):
@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     # EsViritu settings
     esviritu_db_path: Path | None = Field(default=None, alias="ESVIRITU_DB_PATH")
     esviritu_image: str = Field(
-        default="quay.io/biocontainers/esviritu:latest",
+        default="s2a-bio/esviritu:latest",
         alias="ESVIRITU_IMAGE",
     )
     esviritu_platform: str | None = Field(default=None, alias="ESVIRITU_PLATFORM")

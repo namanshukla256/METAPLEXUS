@@ -16,10 +16,10 @@ if [[ ! -f backend/.env ]]; then
 fi
 
 echo "==> Starting backend API (port 8000)"
-osascript -e "tell application \"Terminal\" to do script \"cd '$ROOT_DIR' && source myenv/bin/activate && cd backend && metaplexus-api\""
+osascript -e "tell application \"Terminal\" to do script \"cd '$ROOT_DIR' && source myenv/bin/activate && cd backend && s2a-bio-api\""
 
 echo "==> Starting worker"
-osascript -e "tell application \"Terminal\" to do script \"cd '$ROOT_DIR' && source myenv/bin/activate && cd backend && metaplexus-worker\""
+osascript -e "tell application \"Terminal\" to do script \"cd '$ROOT_DIR' && source myenv/bin/activate && cd backend && s2a-bio-worker\""
 
 echo "==> Starting frontend (port 5173)"
 osascript -e "tell application \"Terminal\" to do script \"cd '$ROOT_DIR/frontend' && npm run dev\""

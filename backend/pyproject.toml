@@ -3,9 +3,9 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "metaplexus-backend"
+name = "s2a-bio-backend"
 version = "0.1.0"
-description = "Local-first FastAPI backend for MetaPlexus"
+description = "Local-first FastAPI backend for S2A-bio"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -25,8 +25,8 @@ dependencies = [
 ]
 
 [project.scripts]
-metaplexus-api = "app.main:run"
-metaplexus-worker = "app.cli.worker:main"
+s2a-bio-api = "app.main:run"
+s2a-bio-worker = "app.cli.worker:main"
 
 [tool.setuptools]
 include-package-data = false

@@ -74,6 +74,7 @@ def create_job(
     read_1: UploadFile,
     read_2: UploadFile | None,
     analysis_tools: list[str] | None = None,
+    input_type_override: str | None = None,
 ) -> Job:
     if not sample_name.strip():
         raise ApiError(status_code=400, code="validation_error", message="`sample_name` is required.")
@@ -116,7 +117,7 @@ def create_job(
     read_1_name = read_1.filename or "read_1.fastq"
     detect_fastq_extension(read_1_name)
     read_2_name = read_2.filename if read_2 and read_2.filename else None
-    if read_2_name is not None:
+    if read_2_name is not None and input_type_override != "long_read":
         detect_fastq_extension(read_2_name)
         validate_paired_filenames(read_1_name, read_2_name)
 
@@ -137,8 +138,12 @@ def create_job(
                 size_bytes=size_1,
             )
         ]
-        input_type = InputType.SINGLE_END
-        if read_2_name is not None and read_2 is not None:
+        # Determine input type: override for long_read, otherwise auto-detect
+        if input_type_override == "long_read":
+            input_type = InputType.LONG_READ
+        else:
+            input_type = InputType.SINGLE_END
+        if input_type != InputType.LONG_READ and read_2_name is not None and read_2 is not None:
             stored_read_2 = paths.input_dir / build_stored_name(FileRole.READ_2.value, read_2_name)
             size_2 = save_upload(read_2, stored_read_2)
             file_rows.append(
@@ -898,17 +903,23 @@ def publish_esviritu_output(
         path=log_path,
         sort_order=120,
     )
-    html_report = esviritu_output_dir / f"{job.sample_name}.batch_detected_viruses.html"
-    if html_report.exists():
-        register_artifact(
-            session,
-            job=job,
-            artifact_type=ArtifactType.ESVIRITU_REPORT,
-            role=FileRole.ESVIRITU_REPORT,
-            label="EsViritu HTML report",
-            path=html_report,
-            sort_order=130,
-        )
+    # Register the interactive HTML report (try both known naming patterns)
+    for html_name in [
+        f"{job.sample_name}_EsViritu_reactable.html",
+        f"{job.sample_name}.batch_detected_viruses.html",
+    ]:
+        html_report = esviritu_output_dir / html_name
+        if html_report.exists():
+            register_artifact(
+                session,
+                job=job,
+                artifact_type=ArtifactType.ESVIRITU_REPORT,
+                role=FileRole.ESVIRITU_REPORT,
+                label="EsViritu HTML report",
+                path=html_report,
+                sort_order=130,
+            )
+            break
     for index, (name, path) in enumerate(sorted(derived_paths.items()), start=140):
         register_artifact(
             session,
@@ -1000,6 +1011,7 @@ def get_results_summary(session: Session, job_id: str) -> ResultsSummaryResponse
                 total_filtered_reads=result.total_filtered_reads,
                 top_viruses=(result.detected_viruses_json or {}).get("items", []),
                 family_distribution=(result.coverage_summary_json or {}).get("items", []),
+                html_report_url=f"/api/v1/jobs/{job.id}/esviritu-report",
             )
 
     # Backward-compatible flat fields from primary result

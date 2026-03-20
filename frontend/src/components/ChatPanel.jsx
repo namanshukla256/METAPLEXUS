@@ -6,7 +6,7 @@ function ChatMessage({ message }) {
   const isUser = message.role === "user";
   return (
     <div className={`chat-msg ${isUser ? "chat-msg-user" : "chat-msg-ai"}`}>
-      <div className="chat-msg-label">{isUser ? "You" : "MetaPlexus AI"}</div>
+      <div className="chat-msg-label">{isUser ? "You" : "S2A-bio AI"}</div>
       <div className="chat-msg-body">{message.content || "\u2026"}</div>
     </div>
   );
@@ -62,7 +62,7 @@ export function ChatPanel({ jobId, open, onClose, inline }) {
   return (
     <div className={inline ? "chat-inline" : "chat-drawer"}>
       <div className="chat-header">
-        <div className="chat-header-title">MetaPlexus AI</div>
+        <div className="chat-header-title">S2A-bio AI</div>
         <div className="chat-header-actions">
           <button className="chat-icon-btn" type="button" onClick={clearHistory} title="Clear chat">
             Clear

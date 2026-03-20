@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "==> Stopping MetaPlexus local services"
+echo "==> Stopping S2A-bio local services"
 
 # Stop backend API if running on default port.
 if lsof -ti:8000 >/dev/null 2>&1; then
@@ -16,9 +16,9 @@ if lsof -ti:5173 >/dev/null 2>&1; then
 fi
 
 # Stop worker process by command name.
-if pgrep -f metaplexus-worker >/dev/null 2>&1; then
-  pkill -f metaplexus-worker
-  echo "Stopped metaplexus-worker"
+if pgrep -f s2a-bio-worker >/dev/null 2>&1; then
+  pkill -f s2a-bio-worker
+  echo "Stopped s2a-bio-worker"
 fi
 
 echo "Done."

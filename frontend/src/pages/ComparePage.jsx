@@ -85,7 +85,7 @@ function exportComparison(data) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "metaplexus-comparison.csv";
+  a.download = "s2a-bio-comparison.csv";
   a.click();
   URL.revokeObjectURL(url);
 }

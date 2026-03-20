@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { useDashboardQuery, useHealthQuery } from "../hooks/queries";
@@ -10,7 +11,7 @@ const routeMeta = {
   },
   "/upload": {
     title: "Upload / Import",
-    subtitle: "Submit local FASTQ files for Kraken2 analysis",
+    subtitle: "Submit local FASTQ files for analysis",
   },
   "/jobs": {
     title: "Samples / Jobs",
@@ -32,21 +33,38 @@ function topbarMeta(pathname) {
   return routeMeta[pathname] || routeMeta["/"];
 }
 
+function getInitialTheme() {
+  const stored = localStorage.getItem("s2a-bio-theme");
+  if (stored === "light" || stored === "dark") return stored;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
 export function Layout() {
   const location = useLocation();
   const { data: dashboard } = useDashboardQuery();
   const { data: health } = useHealthQuery();
   const meta = topbarMeta(location.pathname);
   const jobsBadge = dashboard?.summary.running_jobs || dashboard?.summary.queued_jobs || 0;
+  const [theme, setTheme] = useState(getInitialTheme);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("s2a-bio-theme", theme);
+  }, [theme]);
+
+  function toggleTheme() {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }
+
   return (
     <>
       <div className="app-shell">
         <aside className="sidebar">
           <div className="brand-block">
             <div className="brand-wordmark">
-              Meta<span>Plexus</span>
+              S2A<span>-bio</span>
             </div>
-            <div className="brand-tagline">Metagenomic Analysis Workspace</div>
+            <div className="brand-tagline">Sequence to Analysis for Biology</div>
           </div>
           <nav className="sidebar-nav">
             <div className="nav-label">Workspace</div>
@@ -64,12 +82,6 @@ export function Layout() {
               <span>Compare Samples</span>
             </NavLink>
           </nav>
-          <div className="sidebar-footer">
-            <div className="workspace-chip">
-              <div className="workspace-chip-label">Runner</div>
-              <div className="workspace-chip-value">{health?.runner_mode || "mock"}</div>
-            </div>
-          </div>
         </aside>
         <div className="main-panel">
           <header className="topbar">
@@ -80,6 +92,15 @@ export function Layout() {
             <div className="topbar-meta">
               <span className="utility-pill">API {health?.status || "..."}</span>
               <span className="utility-pill">DB {health?.database_ok ? "ready" : "checking"}</span>
+              <button
+                className="theme-toggle"
+                type="button"
+                onClick={toggleTheme}
+                title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+                aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              >
+                {theme === "dark" ? "\u2600" : "\u263E"}
+              </button>
             </div>
           </header>
           <main className="page">

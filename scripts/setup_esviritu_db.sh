@@ -22,7 +22,15 @@ if [ -d "esviritu_DB/v3.2.4" ]; then
 fi
 
 echo "Downloading EsViritu database v3.2.4..."
-wget -q --show-progress "$DB_URL" -O esviritu_db_v3.2.4.tar.gz
+if command -v wget &> /dev/null; then
+    wget -q --show-progress "$DB_URL" -O esviritu_db_v3.2.4.tar.gz
+elif command -v curl &> /dev/null; then
+    curl -L --progress-bar "$DB_URL" -o esviritu_db_v3.2.4.tar.gz
+else
+    echo "ERROR: Neither wget nor curl is installed."
+    echo "Install one of them and rerun this script."
+    exit 127
+fi
 
 echo "Verifying checksum..."
 if command -v md5sum &> /dev/null; then

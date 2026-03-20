@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from "react";
+import { useCallback, useDeferredValue, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { EmptyState } from "../components/EmptyState";
@@ -19,6 +19,12 @@ export function JobsPage() {
   const cancelMutation = useCancelJobMutation();
   const retryMutation = useRetryJobMutation();
   const deleteMutation = useDeleteJobMutation();
+  const [cancelingIds, setCancelingIds] = useState(new Set());
+
+  const handleCancel = useCallback((jobId) => {
+    setCancelingIds((prev) => new Set(prev).add(jobId));
+    cancelMutation.mutate(jobId);
+  }, [cancelMutation]);
 
   if (jobsQuery.isLoading) {
     return <LoadingState label="Loading jobs…" />;
@@ -96,9 +102,10 @@ export function JobsPage() {
       ) : (
         <JobsTable
           jobs={jobs}
-          onCancel={(jobId) => cancelMutation.mutate(jobId)}
+          onCancel={handleCancel}
           onRetry={(jobId) => retryMutation.mutate(jobId)}
           onDelete={(jobId) => deleteMutation.mutate(jobId)}
+          cancelingIds={cancelingIds}
         />
       )}
     </div>

@@ -111,6 +111,7 @@ def run_esviritu_job(
             return_code = process.poll()
             if return_code is not None:
                 break
+            session.expire_all()
             cancel_requested_at = session.execute(
                 select(Job.cancel_requested_at).where(Job.id == job.id)
             ).scalar_one()

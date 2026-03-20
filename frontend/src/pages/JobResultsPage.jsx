@@ -2,7 +2,6 @@ import { useDeferredValue, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { ActionBar } from "../components/ActionBar";
-import { ArtifactList } from "../components/ArtifactList";
 import { CompositionOverview } from "../components/CompositionOverview";
 import { EmptyState } from "../components/EmptyState";
 import { EsVirituResults } from "../components/EsVirituResults";
@@ -11,8 +10,7 @@ import { MetricCard } from "../components/MetricCard";
 import { ResultTable } from "../components/ResultTable";
 import { SampleComposition } from "../components/SampleComposition";
 import { StatusBadge } from "../components/StatusBadge";
-import { TaxonomySankey } from "../components/TaxonomySankey";
-import { ACTIVE_JOB_STATUSES, useDeleteJobMutation, useJobDetailQuery, useResultsSummaryQuery, useResultsTableQuery, useRetryJobMutation } from "../hooks/queries";
+import { ACTIVE_JOB_STATUSES, useCancelJobMutation, useDeleteJobMutation, useJobDetailQuery, useResultsSummaryQuery, useResultsTableQuery, useRetryJobMutation } from "../hooks/queries";
 import { formatNumber, formatPercent } from "../lib/format";
 
 const STEP_DISPLAY = {
@@ -48,11 +46,16 @@ export function JobResultsPage() {
   const navigate = useNavigate();
   const retryMutation = useRetryJobMutation();
   const deleteMutation = useDeleteJobMutation();
+  const cancelMutation = useCancelJobMutation();
 
   function handleDelete() {
     if (window.confirm(`Delete "${jobQuery.data?.sample_name || id}"? This cannot be undone.`)) {
       deleteMutation.mutate(id, { onSuccess: () => navigate("/jobs") });
     }
+  }
+
+  function handleCancel() {
+    cancelMutation.mutate(id);
   }
 
   const jobQuery = useJobDetailQuery(id, {
@@ -150,6 +153,19 @@ export function JobResultsPage() {
             <div className="panel-title">Recent log lines</div>
             <pre className="log-terminal">{job.log_summary.length ? job.log_summary.join("\n") : "No logs yet."}</pre>
           </section>
+          <div className="button-row">
+            <button
+              className="secondary-button danger-action"
+              type="button"
+              onClick={handleCancel}
+              disabled={cancelMutation.isPending}
+            >
+              {cancelMutation.isPending ? "Canceling..." : "Cancel job"}
+            </button>
+            <Link className="secondary-button" to="/jobs">
+              Back to jobs
+            </Link>
+          </div>
         </section>
       </div>
     );
@@ -252,9 +268,8 @@ export function JobResultsPage() {
             </div>
           </section>
 
-          <ActionBar artifacts={results.artifact_links} jobId={id} onDelete={handleDelete} />
+          <ActionBar artifacts={results.artifact_links} jobId={id} onDelete={handleDelete} analysisTools={tools} />
           <SampleComposition topTaxa={kraken2Result.top_taxa} jobId={id} />
-          <TaxonomySankey items={kraken2Result.hierarchy_flow} />
 
           <ResultTable
             items={tableQuery.data?.items || []}
@@ -277,7 +292,7 @@ export function JobResultsPage() {
       {currentTool === "esviritu" && (
         <>
           <EsVirituResults toolResult={esvirituResult} />
-          <ActionBar artifacts={results.artifact_links} jobId={id} onDelete={handleDelete} />
+          <ActionBar artifacts={results.artifact_links} jobId={id} onDelete={handleDelete} analysisTools={tools} />
         </>
       )}
 
@@ -296,9 +311,8 @@ export function JobResultsPage() {
               <MetricCard label="Top taxon" value={results.summary_metrics.top_taxon_name || "\u2014"} detail={formatPercent(results.summary_metrics.top_taxon_percent, 2)} tone="accent" />
             </div>
           </section>
-          <ActionBar artifacts={results.artifact_links} jobId={id} onDelete={handleDelete} />
+          <ActionBar artifacts={results.artifact_links} jobId={id} onDelete={handleDelete} analysisTools={tools} />
           <SampleComposition topTaxa={results.top_taxa} jobId={id} />
-          <TaxonomySankey items={results.hierarchy_flow} />
           <ResultTable
             items={tableQuery.data?.items || []}
             loading={tableQuery.isLoading}
@@ -313,11 +327,6 @@ export function JobResultsPage() {
         </>
       )}
 
-      {/* Artifacts */}
-      <section className="panel">
-        <div className="panel-title">Artifacts</div>
-        <ArtifactList artifacts={results.artifact_links} />
-      </section>
     </div>
   );
 }

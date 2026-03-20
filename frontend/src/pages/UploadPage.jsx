@@ -2,7 +2,6 @@ import { startTransition, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { BatchSampleTable } from "../components/BatchSampleTable";
-import { EmptyState } from "../components/EmptyState";
 import { FileCard } from "../components/FileCard";
 import { UploadDropzone } from "../components/UploadDropzone";
 import { useBatchCreateMutation, useCreateJobMutation, useDatabasesQuery } from "../hooks/queries";
@@ -18,6 +17,7 @@ export function UploadPage() {
   const batchMutation = useBatchCreateMutation();
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [mode, setMode] = useState("single");
+  const [readType, setReadType] = useState("short"); // "short" or "long"
   const [analysisTools, setAnalysisTools] = useState(["kraken2"]);
   const [formValues, setFormValues] = useState({
     sample_name: "",
@@ -41,11 +41,15 @@ export function UploadPage() {
 
   function toggleTool(tool) {
     setAnalysisTools((prev) => {
-      if (prev.includes(tool)) {
-        const next = prev.filter((t) => t !== tool);
-        return next.length > 0 ? next : prev; // at least one must be selected
+      const next = prev.includes(tool)
+        ? prev.filter((t) => t !== tool)
+        : [...prev, tool];
+      if (next.length === 0) return prev; // at least one must be selected
+      // Sync into batch metadata if in batch mode
+      if (mode === "batch") {
+        setBatchMetadata((rows) => rows.map((r) => ({ ...r, analysis_tools: next })));
       }
-      return [...prev, tool];
+      return next;
     });
   }
 
@@ -60,7 +64,7 @@ export function UploadPage() {
         sample_type: sharedDefaults.sample_type,
         host_label: sharedDefaults.host_label,
         database_key: defaultDb,
-        analysis_tools: sharedDefaults.analysis_tools,
+        analysis_tools: analysisTools,
         read_1_filename: p.r1?.name || "",
         read_2_filename: p.r2?.name || null,
       })));
@@ -98,6 +102,8 @@ export function UploadPage() {
     formData.set("notes", formValues.notes);
     formData.set("database_key", formValues.database_key);
     formData.set("analysis_tools", analysisTools.join(","));
+    if (readType === "long") formData.set("input_type", "long_read");
+    console.log("[S2A-bio] Submitting with analysis_tools:", analysisTools, "→", analysisTools.join(","));
     formData.set("read_1", analysis.fileMap.read_1 || analysis.fileMap.read_2);
     if (analysis.fileMap.read_2) formData.set("read_2", analysis.fileMap.read_2);
     await createJobMutation.mutateAsync(formData);
@@ -121,8 +127,13 @@ export function UploadPage() {
     }
   }
 
+  // For long reads, a single valid FASTQ file is enough (no R1/R2 pairing needed)
+  const filesReady = readType === "long"
+    ? analysis.items.length === 1 && analysis.items[0].state === "valid"
+    : analysis.canSubmit;
+
   const canSingleSubmit =
-    analysis.canSubmit &&
+    filesReady &&
     formValues.sample_name.trim() &&
     (hasKraken2 ? formValues.database_key : true) &&
     analysisTools.length > 0 &&
@@ -132,19 +143,10 @@ export function UploadPage() {
     batchAnalysis.pairs.length > 0 &&
     batchMetadata.every((m) => m.sample_name && (hasKraken2 ? m.database_key : true)) &&
     !batchMutation.isPending;
+  const krakenDbMissing = hasKraken2 && !databasesQuery.data?.items?.length;
 
   if (databasesQuery.isLoading) {
     return <div className="panel-note">Loading configured databases...</div>;
-  }
-
-  // Only block if Kraken2 is selected and no databases exist
-  if (hasKraken2 && !databasesQuery.data?.items?.length) {
-    return (
-      <EmptyState
-        title="No Kraken2 databases found"
-        description="Place an extracted Kraken2 database under the configured data root, then reload this page."
-      />
-    );
   }
 
   return (
@@ -180,6 +182,24 @@ export function UploadPage() {
             <span className="tool-toggle-desc">
               {esvirituAvailable ? "Viral detection & quantification" : "Database not configured"}
             </span>
+          </label>
+        </div>
+        {krakenDbMissing && (
+          <div className="message-block info" role="status">
+            No Kraken2 databases found. Switch to EsViritu-only mode or add a Kraken2 database under the configured data root.
+          </div>
+        )}
+        <div className="panel-title" style={{ marginTop: 16 }}>Read Type</div>
+        <div className="tool-selector">
+          <label className="tool-toggle">
+            <input type="radio" name="readType" checked={readType === "short"} onChange={() => setReadType("short")} />
+            <span className="tool-toggle-label">Short Read</span>
+            <span className="tool-toggle-desc">Illumina paired-end or single-end</span>
+          </label>
+          <label className="tool-toggle">
+            <input type="radio" name="readType" checked={readType === "long"} onChange={() => setReadType("long")} />
+            <span className="tool-toggle-label">Long Read</span>
+            <span className="tool-toggle-desc">ONT / PacBio single file</span>
           </label>
         </div>
       </section>
@@ -280,7 +300,7 @@ export function UploadPage() {
             <div className="sequence-list">
               <div className="sequence-row">
                 <span>Input mode</span>
-                <strong>{analysis.inputType === "paired_end" ? "Paired-end" : analysis.inputType === "single_end" ? "Single-end" : "Waiting"}</strong>
+                <strong>{readType === "long" ? "Long read" : analysis.inputType === "paired_end" ? "Paired-end" : analysis.inputType === "single_end" ? "Single-end" : "Waiting"}</strong>
               </div>
               <div className="sequence-row">
                 <span>Pair validation</span>
