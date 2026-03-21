@@ -5,7 +5,9 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.auth_routes import auth_router
 from app.api.chat_routes import chat_router
+from app.api.project_routes import project_router
 from app.api.routes import router
 from app.core.config import get_settings
 from app.core.database import SessionLocal, init_db
@@ -55,6 +57,8 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     register_error_handlers(app)
+    app.include_router(auth_router)
+    app.include_router(project_router)
     app.include_router(router)
     app.include_router(chat_router)
     return app

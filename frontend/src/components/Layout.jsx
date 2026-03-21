@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { useDashboardQuery, useHealthQuery } from "../hooks/queries";
+import { useAuth } from "../lib/auth";
+import { queryClient } from "../App";
 import { ChatFAB } from "./ChatFAB";
 
 const routeMeta = {
   "/": {
     title: "Dashboard",
     subtitle: "Workspace health and recent classifications",
+  },
+  "/projects": {
+    title: "Projects",
+    subtitle: "Organize and manage analysis projects",
   },
   "/upload": {
     title: "Upload / Import",
@@ -37,6 +43,26 @@ function getInitialTheme() {
   const stored = localStorage.getItem("s2a-bio-theme");
   if (stored === "light" || stored === "dark") return stored;
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function SidebarUser() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  function handleLogout() {
+    logout();
+    queryClient.clear();
+    navigate("/login", { replace: true });
+  }
+  if (!user) return null;
+  return (
+    <div className="sidebar-user">
+      <div className="sidebar-user-name">{user.name}</div>
+      <div className="sidebar-user-org">{user.organization}</div>
+      <button className="secondary-button full-width" type="button" onClick={handleLogout}>
+        Sign Out
+      </button>
+    </div>
+  );
 }
 
 export function Layout() {
@@ -71,6 +97,9 @@ export function Layout() {
             <NavLink className="nav-item" end to="/">
               <span>Dashboard</span>
             </NavLink>
+            <NavLink className="nav-item" to="/projects">
+              <span>Projects</span>
+            </NavLink>
             <NavLink className="nav-item" to="/upload">
               <span>Upload / Import</span>
             </NavLink>
@@ -82,6 +111,7 @@ export function Layout() {
               <span>Compare Samples</span>
             </NavLink>
           </nav>
+          <SidebarUser />
         </aside>
         <div className="main-panel">
           <header className="topbar">

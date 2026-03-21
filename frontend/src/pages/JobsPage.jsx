@@ -1,16 +1,19 @@
 import { useCallback, useDeferredValue, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { EmptyState } from "../components/EmptyState";
 import { JobsTable } from "../components/JobsTable";
 import { LoadingState } from "../components/LoadingState";
-import { ACTIVE_JOB_STATUSES, useCancelJobMutation, useDeleteJobMutation, useJobsQuery, useRetryJobMutation } from "../hooks/queries";
+import { ACTIVE_JOB_STATUSES, useCancelJobMutation, useDeleteJobMutation, useJobsQuery, useProjectsQuery, useRetryJobMutation } from "../hooks/queries";
 
 const filterOptions = ["all", "pending", "queued", "running", "parsing", "complete", "failed", "canceled"];
 
 export function JobsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [projectFilter, setProjectFilter] = useState(searchParams.get("project") || "");
+  const projectsQuery = useProjectsQuery();
   const deferredSearch = useDeferredValue(search);
   const jobsQuery = useJobsQuery({
     refetchInterval: (query) =>
@@ -46,9 +49,10 @@ export function JobsPage() {
 
   const jobs = jobsQuery.data.items.filter((job) => {
     const matchesStatus = statusFilter === "all" ? true : job.status === statusFilter;
-    const haystack = `${job.sample_name} ${job.sample_type} ${job.host_label} ${job.database_key} ${job.status}`.toLowerCase();
+    const haystack = `${job.sample_name} ${job.sample_type} ${job.host_label} ${job.database_key} ${job.status} ${job.project_name || ""}`.toLowerCase();
     const matchesSearch = deferredSearch ? haystack.includes(deferredSearch.toLowerCase()) : true;
-    return matchesStatus && matchesSearch;
+    const matchesProject = projectFilter ? String(job.project_id) === projectFilter : true;
+    return matchesStatus && matchesSearch && matchesProject;
   });
 
   if (!jobsQuery.data.items.length) {
@@ -91,6 +95,19 @@ export function JobsPage() {
               {option === "all" ? "All" : option}
             </button>
           ))}
+          {(projectsQuery.data?.items?.length > 0) && (
+            <select
+              className="select-input"
+              value={projectFilter}
+              onChange={(e) => setProjectFilter(e.target.value)}
+              style={{ marginLeft: "auto", maxWidth: 200 }}
+            >
+              <option value="">All projects</option>
+              {projectsQuery.data.items.map((p) => (
+                <option key={p.id} value={String(p.id)}>{p.name}</option>
+              ))}
+            </select>
+          )}
         </div>
       </section>
 

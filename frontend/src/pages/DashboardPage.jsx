@@ -47,21 +47,6 @@ export function DashboardPage() {
 
   return (
     <div className="page-stack">
-      <section className="hero-panel">
-        <div>
-          <div className="hero-kicker">Local-first metagenomics</div>
-          <h1 className="hero-title">Scientific review, without the queueing guesswork.</h1>
-          <p className="hero-copy">
-            Track live Kraken2 work, recent classifications, and dominant taxa across the current workstation.
-          </p>
-        </div>
-        <div className="hero-meta">
-          <div className="hero-meta-label">Runner mode</div>
-          <div className="hero-meta-value">{dashboard.runner_mode}</div>
-          <div className="hero-meta-sub">API {healthQuery.data?.status || "unknown"} · local SQLite attached</div>
-        </div>
-      </section>
-
       <section className="metrics-grid">
         <MetricCard label="Total jobs" value={dashboard.summary.total_jobs} detail="All submissions in this workspace" tone="default" />
         <MetricCard label="Queued" value={dashboard.summary.queued_jobs} detail="Waiting for worker pickup" tone="info" />

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Enum, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.core.enums import ArtifactType, FileRole, InputType, JobStatus, RunnerMode, StepName, StepStatus
@@ -17,6 +17,48 @@ class Base(DeclarativeBase):
     type_annotation_map = {dict[str, Any]: JSON}
 
 
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        Index("ix_users_email", "email", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    organization: Mapped[str] = mapped_column(String(255))
+    phone: Mapped[str] = mapped_column(String(32))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean(), default=True, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), default=datetime.utcnow, onupdate=datetime.utcnow,
+    )
+
+    jobs: Mapped[list["Job"]] = relationship(back_populates="user")
+    projects: Mapped[list["Project"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class Project(Base):
+    __tablename__ = "projects"
+    __table_args__ = (
+        UniqueConstraint("user_id", "handle", name="uq_projects_user_handle"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer(), primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    handle: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str | None] = mapped_column(Text())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), default=datetime.utcnow, onupdate=datetime.utcnow,
+    )
+
+    user: Mapped["User"] = relationship(back_populates="projects")
+    jobs: Mapped[list["Job"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
@@ -25,6 +67,8 @@ class Job(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     sample_name: Mapped[str] = mapped_column(String(255))
     sample_type: Mapped[str] = mapped_column(String(255))
     host_label: Mapped[str] = mapped_column(String(255))
@@ -52,6 +96,8 @@ class Job(Base):
         onupdate=datetime.utcnow,
     )
 
+    user: Mapped["User | None"] = relationship(back_populates="jobs")
+    project: Mapped["Project | None"] = relationship(back_populates="jobs")
     files: Mapped[list["JobFile"]] = relationship(back_populates="job", cascade="all, delete-orphan")
     steps: Mapped[list["JobStep"]] = relationship(back_populates="job", cascade="all, delete-orphan")
     results: Mapped[list["JobResult"]] = relationship(back_populates="job", cascade="all, delete-orphan")

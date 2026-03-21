@@ -46,6 +46,7 @@ def get_job_or_404(session: Session, job_id: str) -> Job:
         select(Job)
         .where(Job.id == job_id)
         .options(
+            selectinload(Job.project),
             selectinload(Job.files),
             selectinload(Job.steps),
             selectinload(Job.results),
@@ -75,6 +76,8 @@ def create_job(
     read_2: UploadFile | None,
     analysis_tools: list[str] | None = None,
     input_type_override: str | None = None,
+    user_id: int | None = None,
+    project_id: int | None = None,
 ) -> Job:
     if not sample_name.strip():
         raise ApiError(status_code=400, code="validation_error", message="`sample_name` is required.")
@@ -189,6 +192,8 @@ def create_job(
 
         job = Job(
             id=job_id,
+            user_id=user_id,
+            project_id=project_id,
             sample_name=sample_name.strip(),
             sample_type=sample_type.strip(),
             host_label=host_label.strip(),
@@ -290,14 +295,18 @@ def set_step_status(
             return
 
 
-def list_jobs(session: Session, status: JobStatus | None, search: str | None) -> JobListResponse:
+def list_jobs(session: Session, status: JobStatus | None, search: str | None, *, project_id: int | None = None) -> JobListResponse:
+    from app.db.models import Project
     statement = (
-        select(Job, JobResult.classified_percent, JobResult.top_taxon_name)
+        select(Job, JobResult.classified_percent, JobResult.top_taxon_name, Project.name.label("project_name"))
         .outerjoin(JobResult, JobResult.job_id == Job.id)
+        .outerjoin(Project, Project.id == Job.project_id)
         .order_by(Job.created_at.desc())
     )
     if status is not None:
         statement = statement.where(Job.status == status)
+    if project_id is not None:
+        statement = statement.where(Job.project_id == project_id)
     if search:
         pattern = f"%{search.strip()}%"
         statement = statement.where(
@@ -317,6 +326,8 @@ def list_jobs(session: Session, status: JobStatus | None, search: str | None) ->
             sample_type=job.sample_type,
             host_label=job.host_label,
             database_key=job.database_key,
+            project_id=job.project_id,
+            project_name=project_name,
             analysis_tools=job.analysis_tools or ["kraken2"],
             input_type=job.input_type.value,
             status=job.status.value,
@@ -330,7 +341,7 @@ def list_jobs(session: Session, status: JobStatus | None, search: str | None) ->
             classified_percent=classified_percent,
             top_taxon_name=top_taxon_name,
         )
-        for job, classified_percent, top_taxon_name in rows
+        for job, classified_percent, top_taxon_name, project_name in rows
     ]
     return JobListResponse(items=items, count=len(items))
 
@@ -513,6 +524,8 @@ def build_job_detail(job: Job) -> JobDetailResponse:
         host_label=job.host_label,
         notes=job.notes,
         database_key=job.database_key,
+        project_id=job.project_id,
+        project_name=job.project.name if job.project else None,
         analysis_tools=job.analysis_tools or ["kraken2"],
         input_type=job.input_type.value,
         status=job.status.value,

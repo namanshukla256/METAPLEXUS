@@ -46,6 +46,8 @@ class JobListItemResponse(ApiModel):
     sample_type: str
     host_label: str
     database_key: str
+    project_id: int | None = None
+    project_name: str | None = None
     analysis_tools: list[str] = Field(default_factory=lambda: ["kraken2"])
     input_type: str
     status: str
@@ -72,6 +74,8 @@ class JobDetailResponse(ApiModel):
     host_label: str
     notes: str | None = None
     database_key: str
+    project_id: int | None = None
+    project_name: str | None = None
     analysis_tools: list[str] = Field(default_factory=lambda: ["kraken2"])
     input_type: str
     status: str

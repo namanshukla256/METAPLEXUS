@@ -5,7 +5,8 @@ import { ChatPanel } from "./ChatPanel";
 
 export function ChatFAB() {
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState("floating"); // "floating" | "sidebar"
+  const [minimized, setMinimized] = useState(false);
+  const [mode, setMode] = useState("floating");
   const [hasBeenOpened, setHasBeenOpened] = useState(false);
   const location = useLocation();
 
@@ -13,12 +14,17 @@ export function ChatFAB() {
   const jobId = jobIdMatch ? jobIdMatch[1] : undefined;
 
   function handleToggle() {
+    if (minimized) {
+      setMinimized(false);
+      return;
+    }
     setOpen((v) => !v);
     if (!hasBeenOpened) setHasBeenOpened(true);
   }
 
-  function handleSwitchMode() {
-    setMode((m) => (m === "floating" ? "sidebar" : "floating"));
+  function handleMinimize() {
+    setOpen(false);
+    setMinimized(true);
   }
 
   return (
@@ -30,7 +36,6 @@ export function ChatFAB() {
               className={`chat-mode-btn${mode === "floating" ? " active" : ""}`}
               type="button"
               onClick={() => setMode("floating")}
-              title="Floating popup"
             >
               Popup
             </button>
@@ -38,23 +43,31 @@ export function ChatFAB() {
               className={`chat-mode-btn${mode === "sidebar" ? " active" : ""}`}
               type="button"
               onClick={() => setMode("sidebar")}
-              title="Full sidebar"
             >
               Sidebar
+            </button>
+            <button
+              className="chat-mode-btn"
+              type="button"
+              onClick={handleMinimize}
+              title="Minimize"
+              style={{ marginLeft: "auto" }}
+            >
+              _
             </button>
           </div>
           <ChatPanel jobId={jobId} open={true} onClose={() => setOpen(false)} inline />
         </div>
       )}
       <button
-        className={`chat-fab${!hasBeenOpened && !open ? " chat-fab-pulse" : ""}`}
+        className={`chat-fab${minimized ? " chat-fab-mini" : ""}${!hasBeenOpened && !open && !minimized ? " chat-fab-pulse" : ""}`}
         onClick={handleToggle}
         type="button"
-        title={open ? "Close AI chat" : "Ask AI about your results"}
+        title={open ? "Close AI chat" : minimized ? "Restore AI chat" : "Ask AI about your results"}
       >
-        {open ? "\u00D7" : "\uD83E\uDDEC Ask AI"}
+        {open ? "\u00D7" : minimized ? "\uD83E\uDDEC" : "\uD83E\uDDEC Ask AI"}
       </button>
-      {!hasBeenOpened && !open && (
+      {!hasBeenOpened && !open && !minimized && (
         <div className="chat-fab-hint">Ask AI about your results</div>
       )}
     </>

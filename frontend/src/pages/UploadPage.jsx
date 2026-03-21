@@ -4,7 +4,8 @@ import { useNavigate } from "react-router-dom";
 import { BatchSampleTable } from "../components/BatchSampleTable";
 import { FileCard } from "../components/FileCard";
 import { UploadDropzone } from "../components/UploadDropzone";
-import { useBatchCreateMutation, useCreateJobMutation, useDatabasesQuery } from "../hooks/queries";
+import { NewProjectModal } from "../components/NewProjectModal";
+import { useBatchCreateMutation, useCreateJobMutation, useDatabasesQuery, useProjectsQuery } from "../hooks/queries";
 import { analyseBatchFiles, analyseSelectedFiles } from "../lib/upload";
 
 const sampleTypes = ["Control", "Environmental", "Clinical", "Rumen", "Gut", "Virome", "Other"];
@@ -18,6 +19,9 @@ export function UploadPage() {
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [mode, setMode] = useState("single");
   const [readType, setReadType] = useState("short"); // "short" or "long"
+  const projectsQuery = useProjectsQuery();
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [analysisTools, setAnalysisTools] = useState(["kraken2"]);
   const [formValues, setFormValues] = useState({
     sample_name: "",
@@ -102,8 +106,8 @@ export function UploadPage() {
     formData.set("notes", formValues.notes);
     formData.set("database_key", formValues.database_key);
     formData.set("analysis_tools", analysisTools.join(","));
+    if (selectedProjectId) formData.set("project_id", selectedProjectId);
     if (readType === "long") formData.set("input_type", "long_read");
-    console.log("[S2A-bio] Submitting with analysis_tools:", analysisTools, "→", analysisTools.join(","));
     formData.set("read_1", analysis.fileMap.read_1 || analysis.fileMap.read_2);
     if (analysis.fileMap.read_2) formData.set("read_2", analysis.fileMap.read_2);
     await createJobMutation.mutateAsync(formData);
@@ -157,6 +161,32 @@ export function UploadPage() {
         <div className="panel-note">
           Drop 1-2 files for single sample, or multiple paired files for batch upload.
         </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-title">Project</div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <select
+            className="select-input"
+            value={selectedProjectId}
+            onChange={(e) => {
+              if (e.target.value === "__new__") { setProjectModalOpen(true); return; }
+              setSelectedProjectId(e.target.value);
+            }}
+            style={{ flex: 1 }}
+          >
+            <option value="">No project</option>
+            {(projectsQuery.data?.items || []).map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+            <option value="__new__">+ New Project</option>
+          </select>
+        </div>
+        <NewProjectModal
+          open={projectModalOpen}
+          onClose={() => setProjectModalOpen(false)}
+          onCreated={(p) => setSelectedProjectId(String(p.id))}
+        />
       </section>
 
       <section className="panel">

@@ -59,6 +59,12 @@ class Settings(BaseSettings):
         alias="CORS_ORIGINS",
     )
 
+    # JWT / Auth settings
+    jwt_secret_key: str = Field(default="CHANGE-ME-IN-PRODUCTION", alias="JWT_SECRET_KEY")
+    jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
+    jwt_access_token_expire_minutes: int = Field(default=30, alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES")
+    jwt_refresh_token_expire_days: int = Field(default=7, alias="JWT_REFRESH_TOKEN_EXPIRE_DAYS")
+
     # LLM / Agent settings
     llm_provider: str = Field(default="groq", alias="LLM_PROVIDER")
     groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
