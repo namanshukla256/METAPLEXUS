@@ -37,7 +37,42 @@ git clone https://github.com/namanshukla-ak/METAPLEXUS.git
 cd METAPLEXUS
 ```
 
-## 3. One-Time Setup (Recommended)
+## 3. Quickstart on Any OS (Docker Compose)
+
+This is the simplest way to run the full app on Windows, Linux, or macOS.
+
+1. Copy the Compose env template:
+
+```bash
+cp .env.compose.example .env
+```
+
+2. Edit `.env` and set values as needed (especially `GROQ_API_KEY` if you need chat features).
+
+3. Start everything:
+
+```bash
+docker compose up --build -d
+```
+
+4. Open the app:
+
+- Frontend: `http://127.0.0.1:5173`
+- Backend API: `http://127.0.0.1:8000`
+
+5. Stop everything:
+
+```bash
+docker compose down
+```
+
+Notes:
+
+- The worker container uses the host Docker daemon via `/var/run/docker.sock` to run Kraken2 and EsViritu containers.
+- If you only want a no-analysis demo flow, keep `RUNNER_MODE=mock` in `.env`.
+- For Apple Silicon with amd64 Kraken2 image, use `KRAKEN2_PLATFORM=linux/amd64` in `.env`.
+
+## 4. One-Time Setup (Non-Docker, Optional)
 
 Run the setup script from the project root:
 
@@ -77,7 +112,7 @@ ESVIRITU_DB_PATH=../data/esviritu_DB/v3.2.4
 ESVIRITU_IMAGE=s2a-bio/esviritu:latest
 ```
 
-## 4. Configure Environment Variables
+## 5. Configure Environment Variables
 
 Open `backend/.env` and set your API key.
 
@@ -91,7 +126,7 @@ GROQ_MODEL=llama-3.3-70b-versatile
 
 A full sample file is provided at `backend/.env.example`.
 
-## 5. Start the App
+## 6. Start the App
 
 ### Option A: Automated startup script (recommended)
 
@@ -132,7 +167,7 @@ npm run dev
 
 Open: `http://127.0.0.1:5173`
 
-## 6. Using the App
+## 7. Using the App
 
 ### Upload and Analyze
 
@@ -152,7 +187,7 @@ Open: `http://127.0.0.1:5173`
 
 Select 2-5 completed jobs for side-by-side comparison with stacked bar charts and diversity indices.
 
-## 7. Seed Demo Data (Optional)
+## 8. Seed Demo Data (Optional)
 
 Fast mock fixtures (no real Kraken2 run):
 
@@ -167,7 +202,22 @@ env PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin \
   ./myenv/bin/python backend/scripts/seed_jobs.py --mode real --replace-existing
 ```
 
-## 8. Stop Everything
+## 9. Local QA (Optional)
+
+Quick mock QA:
+
+```bash
+./myenv/bin/python backend/scripts/run_local_qa.py --mode mock --replace-existing
+```
+
+Real Kraken2 QA:
+
+```bash
+env PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin \
+  ./myenv/bin/python backend/scripts/run_local_qa.py --mode kraken2 --replace-existing
+```
+
+## 10. Stop Everything
 
 Use the helper:
 
@@ -177,7 +227,7 @@ bash scripts/stop_local.sh
 
 Or stop manually with `Ctrl+C` in each terminal.
 
-## 9. Common Issues
+## 11. Common Issues
 
 - **Docker not running**: Start Docker Desktop, then retry.
 - **Port already in use**: Run `bash scripts/stop_local.sh`, then restart.
@@ -185,7 +235,7 @@ Or stop manually with `Ctrl+C` in each terminal.
 - **Frontend cannot call backend**: Confirm backend is on `127.0.0.1:8000` and frontend is on `127.0.0.1:5173`.
 - **EsViritu segfault on Apple Silicon**: Make sure you built the native image with `docker build -t s2a-bio/esviritu:latest docker/esviritu/` and that `ESVIRITU_PLATFORM` is NOT set in `.env`.
 
-## 10. Useful Commands
+## 12. Useful Commands
 
 ```bash
 # Backend only
@@ -204,7 +254,7 @@ source myenv/bin/activate && cd backend && alembic upgrade head
 docker build -t s2a-bio/esviritu:latest docker/esviritu/
 ```
 
-## 11. Security Note
+## 13. Security Note
 
 - Never commit real secrets.
 - Keep real keys only in `backend/.env`.
