@@ -9,3 +9,4 @@ class DatabaseOptionResponse(ApiModel):
 
 class DatabaseListResponse(ApiModel):
     items: list[DatabaseOptionResponse]
+    esviritu_available: bool = False

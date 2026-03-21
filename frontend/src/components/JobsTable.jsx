@@ -3,8 +3,9 @@ import { Link } from "react-router-dom";
 import { formatDateTime, formatPercent } from "../lib/format";
 import { StatusBadge } from "./StatusBadge";
 
-function actionCell(job, onCancel, onRetry, onDelete) {
+function actionCell(job, onCancel, onRetry, onDelete, cancelingIds) {
   const canDelete = job.status !== "running" && job.status !== "parsing";
+  const isCanceling = cancelingIds?.has(job.id);
   return (
     <div className="table-actions-row">
       {job.status === "complete" && (
@@ -18,8 +19,13 @@ function actionCell(job, onCancel, onRetry, onDelete) {
         </button>
       )}
       {(job.status === "queued" || job.status === "running" || job.status === "parsing" || job.status === "pending") && (
-        <button className="table-action subtle" type="button" onClick={() => onCancel?.(job.id)}>
-          Cancel
+        <button
+          className="table-action subtle"
+          type="button"
+          disabled={isCanceling}
+          onClick={() => onCancel?.(job.id)}
+        >
+          {isCanceling ? "Canceling..." : "Cancel"}
         </button>
       )}
       {canDelete && (
@@ -39,7 +45,7 @@ function actionCell(job, onCancel, onRetry, onDelete) {
   );
 }
 
-export function JobsTable({ jobs, onCancel, onRetry, onDelete, compact = false }) {
+export function JobsTable({ jobs, onCancel, onRetry, onDelete, compact = false, cancelingIds = new Set() }) {
   return (
     <div className="table-shell">
       <table className="data-table">
@@ -47,7 +53,7 @@ export function JobsTable({ jobs, onCancel, onRetry, onDelete, compact = false }
           <tr>
             <th>Sample</th>
             <th>Type</th>
-            <th>Database</th>
+            <th>Tools</th>
             <th>Created</th>
             <th>Classified</th>
             <th>Status</th>
@@ -64,13 +70,18 @@ export function JobsTable({ jobs, onCancel, onRetry, onDelete, compact = false }
                 <div className="table-muted">{job.host_label}</div>
               </td>
               <td>{job.sample_type}</td>
-              <td className="mono">{job.database_key}</td>
+              <td>
+                <div>{(job.analysis_tools || ["kraken2"]).map(t => t === "kraken2" ? "Kraken2" : "EsViritu").join(" + ")}</div>
+                {job.database_key && (job.analysis_tools || ["kraken2"]).includes("kraken2") && (
+                  <div className="table-muted">{job.database_key}</div>
+                )}
+              </td>
               <td className="mono">{formatDateTime(job.created_at)}</td>
               <td className="mono">{formatPercent(job.classified_percent)}</td>
               <td>
                 <StatusBadge status={job.status} />
               </td>
-              {!compact ? <td>{actionCell(job, onCancel, onRetry, onDelete)}</td> : null}
+              {!compact ? <td>{actionCell(job, onCancel, onRetry, onDelete, cancelingIds)}</td> : null}
             </tr>
           ))}
         </tbody>

@@ -2,10 +2,10 @@ import { startTransition, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { BatchSampleTable } from "../components/BatchSampleTable";
-import { EmptyState } from "../components/EmptyState";
 import { FileCard } from "../components/FileCard";
 import { UploadDropzone } from "../components/UploadDropzone";
-import { useBatchCreateMutation, useCreateJobMutation, useDatabasesQuery } from "../hooks/queries";
+import { NewProjectModal } from "../components/NewProjectModal";
+import { useBatchCreateMutation, useCreateJobMutation, useDatabasesQuery, useProjectsQuery } from "../hooks/queries";
 import { analyseBatchFiles, analyseSelectedFiles } from "../lib/upload";
 
 const sampleTypes = ["Control", "Environmental", "Clinical", "Rumen", "Gut", "Virome", "Other"];
@@ -18,6 +18,11 @@ export function UploadPage() {
   const batchMutation = useBatchCreateMutation();
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [mode, setMode] = useState("single");
+  const [readType, setReadType] = useState("short"); // "short" or "long"
+  const projectsQuery = useProjectsQuery();
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [projectModalOpen, setProjectModalOpen] = useState(false);
+  const [analysisTools, setAnalysisTools] = useState(["kraken2"]);
   const [formValues, setFormValues] = useState({
     sample_name: "",
     sample_type: "Control",
@@ -28,11 +33,29 @@ export function UploadPage() {
 
   // Batch state
   const [batchMetadata, setBatchMetadata] = useState([]);
-  const [sharedDefaults, setSharedDefaults] = useState({ sample_type: "WGS", host_label: "None", database_key: "" });
+  const [sharedDefaults, setSharedDefaults] = useState({ sample_type: "WGS", host_label: "None", database_key: "", analysis_tools: ["kraken2"] });
   const [batchResult, setBatchResult] = useState(null);
 
   const analysis = useMemo(() => analyseSelectedFiles(selectedFiles), [selectedFiles]);
   const batchAnalysis = useMemo(() => analyseBatchFiles(selectedFiles), [selectedFiles]);
+
+  const hasKraken2 = analysisTools.includes("kraken2");
+  const hasEsviritu = analysisTools.includes("esviritu");
+  const esvirituAvailable = databasesQuery.data?.esviritu_available ?? false;
+
+  function toggleTool(tool) {
+    setAnalysisTools((prev) => {
+      const next = prev.includes(tool)
+        ? prev.filter((t) => t !== tool)
+        : [...prev, tool];
+      if (next.length === 0) return prev; // at least one must be selected
+      // Sync into batch metadata if in batch mode
+      if (mode === "batch") {
+        setBatchMetadata((rows) => rows.map((r) => ({ ...r, analysis_tools: next })));
+      }
+      return next;
+    });
+  }
 
   // Auto-detect mode
   useEffect(() => {
@@ -45,6 +68,7 @@ export function UploadPage() {
         sample_type: sharedDefaults.sample_type,
         host_label: sharedDefaults.host_label,
         database_key: defaultDb,
+        analysis_tools: analysisTools,
         read_1_filename: p.r1?.name || "",
         read_2_filename: p.r2?.name || null,
       })));
@@ -81,6 +105,9 @@ export function UploadPage() {
     formData.set("host_label", formValues.host_label);
     formData.set("notes", formValues.notes);
     formData.set("database_key", formValues.database_key);
+    formData.set("analysis_tools", analysisTools.join(","));
+    if (selectedProjectId) formData.set("project_id", selectedProjectId);
+    if (readType === "long") formData.set("input_type", "long_read");
     formData.set("read_1", analysis.fileMap.read_1 || analysis.fileMap.read_2);
     if (analysis.fileMap.read_2) formData.set("read_2", analysis.fileMap.read_2);
     await createJobMutation.mutateAsync(formData);
@@ -104,25 +131,26 @@ export function UploadPage() {
     }
   }
 
+  // For long reads, a single valid FASTQ file is enough (no R1/R2 pairing needed)
+  const filesReady = readType === "long"
+    ? analysis.items.length === 1 && analysis.items[0].state === "valid"
+    : analysis.canSubmit;
+
   const canSingleSubmit =
-    analysis.canSubmit && formValues.sample_name.trim() && formValues.database_key && !createJobMutation.isPending;
+    filesReady &&
+    formValues.sample_name.trim() &&
+    (hasKraken2 ? formValues.database_key : true) &&
+    analysisTools.length > 0 &&
+    !createJobMutation.isPending;
 
   const canBatchSubmit =
     batchAnalysis.pairs.length > 0 &&
-    batchMetadata.every((m) => m.sample_name && m.database_key) &&
+    batchMetadata.every((m) => m.sample_name && (hasKraken2 ? m.database_key : true)) &&
     !batchMutation.isPending;
+  const krakenDbMissing = hasKraken2 && !databasesQuery.data?.items?.length;
 
   if (databasesQuery.isLoading) {
     return <div className="panel-note">Loading configured databases...</div>;
-  }
-
-  if (!databasesQuery.data?.items?.length) {
-    return (
-      <EmptyState
-        title="No Kraken2 databases found"
-        description="Place an extracted Kraken2 database under the configured data root, then reload this page."
-      />
-    );
   }
 
   return (
@@ -132,6 +160,77 @@ export function UploadPage() {
         <UploadDropzone onFilesSelected={(files) => { setSelectedFiles(Array.from(files || [])); setBatchResult(null); }} />
         <div className="panel-note">
           Drop 1-2 files for single sample, or multiple paired files for batch upload.
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-title">Project</div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <select
+            className="select-input"
+            value={selectedProjectId}
+            onChange={(e) => {
+              if (e.target.value === "__new__") { setProjectModalOpen(true); return; }
+              setSelectedProjectId(e.target.value);
+            }}
+            style={{ flex: 1 }}
+          >
+            <option value="">No project</option>
+            {(projectsQuery.data?.items || []).map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+            <option value="__new__">+ New Project</option>
+          </select>
+        </div>
+        <NewProjectModal
+          open={projectModalOpen}
+          onClose={() => setProjectModalOpen(false)}
+          onCreated={(p) => setSelectedProjectId(String(p.id))}
+        />
+      </section>
+
+      <section className="panel">
+        <div className="panel-title">Analysis Tools</div>
+        <div className="tool-selector">
+          <label className="tool-toggle">
+            <input
+              type="checkbox"
+              checked={hasKraken2}
+              onChange={() => toggleTool("kraken2")}
+            />
+            <span className="tool-toggle-label">Kraken2</span>
+            <span className="tool-toggle-desc">Taxonomic classification</span>
+          </label>
+          <label className={`tool-toggle${!esvirituAvailable ? " disabled" : ""}`}>
+            <input
+              type="checkbox"
+              checked={hasEsviritu}
+              onChange={() => toggleTool("esviritu")}
+              disabled={!esvirituAvailable}
+            />
+            <span className="tool-toggle-label">EsViritu</span>
+            <span className="tool-toggle-desc">
+              {esvirituAvailable ? "Viral detection & quantification" : "Database not configured"}
+            </span>
+          </label>
+        </div>
+        {krakenDbMissing && (
+          <div className="message-block info" role="status">
+            No Kraken2 databases found. Switch to EsViritu-only mode or add a Kraken2 database under the configured data root.
+          </div>
+        )}
+        <div className="panel-title" style={{ marginTop: 16 }}>Read Type</div>
+        <div className="tool-selector">
+          <label className="tool-toggle">
+            <input type="radio" name="readType" checked={readType === "short"} onChange={() => setReadType("short")} />
+            <span className="tool-toggle-label">Short Read</span>
+            <span className="tool-toggle-desc">Illumina paired-end or single-end</span>
+          </label>
+          <label className="tool-toggle">
+            <input type="radio" name="readType" checked={readType === "long"} onChange={() => setReadType("long")} />
+            <span className="tool-toggle-label">Long Read</span>
+            <span className="tool-toggle-desc">ONT / PacBio single file</span>
+          </label>
         </div>
       </section>
 
@@ -193,12 +292,14 @@ export function UploadPage() {
                 <span className="field-label">Sample name</span>
                 <input className="text-input" name="sample_name" value={formValues.sample_name} onChange={updateField} />
               </label>
-              <label className="field">
-                <span className="field-label">Database</span>
-                <select className="select-input" name="database_key" value={formValues.database_key} onChange={updateField}>
-                  {databasesQuery.data.items.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
-                </select>
-              </label>
+              {hasKraken2 && (
+                <label className="field">
+                  <span className="field-label">Database</span>
+                  <select className="select-input" name="database_key" value={formValues.database_key} onChange={updateField}>
+                    {(databasesQuery.data?.items || []).map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
+                  </select>
+                </label>
+              )}
               <label className="field">
                 <span className="field-label">Sample type</span>
                 <select className="select-input" name="sample_type" value={formValues.sample_type} onChange={updateField}>
@@ -229,16 +330,22 @@ export function UploadPage() {
             <div className="sequence-list">
               <div className="sequence-row">
                 <span>Input mode</span>
-                <strong>{analysis.inputType === "paired_end" ? "Paired-end" : analysis.inputType === "single_end" ? "Single-end" : "Waiting"}</strong>
+                <strong>{readType === "long" ? "Long read" : analysis.inputType === "paired_end" ? "Paired-end" : analysis.inputType === "single_end" ? "Single-end" : "Waiting"}</strong>
               </div>
               <div className="sequence-row">
                 <span>Pair validation</span>
                 <strong>{analysis.errors.length ? "Needs attention" : analysis.items.length ? "Passed" : "Pending"}</strong>
               </div>
               <div className="sequence-row">
-                <span>Database</span>
-                <strong>{formValues.database_key || "Not selected"}</strong>
+                <span>Analysis tools</span>
+                <strong>{analysisTools.map(t => t === "kraken2" ? "Kraken2" : "EsViritu").join(", ")}</strong>
               </div>
+              {hasKraken2 && (
+                <div className="sequence-row">
+                  <span>Database</span>
+                  <strong>{formValues.database_key || "Not selected"}</strong>
+                </div>
+              )}
             </div>
           </section>
         </section>

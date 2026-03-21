@@ -14,12 +14,12 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import Settings
 from app.core.errors import ApiError
-from app.core.enums import ArtifactType, FileRole, InputType, JobStatus, RunnerMode, StepName, StepStatus
+from app.core.enums import AnalysisTool, ArtifactType, FileRole, InputType, JobStatus, RunnerMode, StepName, StepStatus
 from app.db.models import Job, JobArtifact, JobFile, JobResult, JobStep, JobTaxon
 from app.schemas.dashboard import DashboardDistributionResponse, DashboardResponse, DashboardSummaryResponse, DashboardTaxonResponse
 from app.schemas.databases import DatabaseListResponse, DatabaseOptionResponse
 from app.schemas.jobs import ArtifactResponse, JobDetailResponse, JobFileResponse, JobListItemResponse, JobListResponse, JobMutationResponse, JobStepResponse
-from app.schemas.results import ResultsSummaryResponse, ResultsTableResponse
+from app.schemas.results import ResultsSummaryResponse, ResultsTableResponse, ToolResultSummary
 from app.services.parser import ParseOutput
 from app.services.paths import ensure_job_directories
 from app.services.uploads import build_stored_name, detect_fastq_extension, is_gzipped_filename, save_upload, validate_paired_filenames
@@ -30,6 +30,8 @@ STEP_ORDER = [
     StepName.QUEUE,
     StepName.KRAKEN2,
     StepName.PARSE,
+    StepName.ESVIRITU,
+    StepName.PARSE_ESVIRITU,
     StepName.PUBLISH,
 ]
 UNSET = object()
@@ -44,9 +46,10 @@ def get_job_or_404(session: Session, job_id: str) -> Job:
         select(Job)
         .where(Job.id == job_id)
         .options(
+            selectinload(Job.project),
             selectinload(Job.files),
             selectinload(Job.steps),
-            selectinload(Job.result),
+            selectinload(Job.results),
             selectinload(Job.artifacts),
         )
     )
@@ -71,24 +74,53 @@ def create_job(
     database_key: str,
     read_1: UploadFile,
     read_2: UploadFile | None,
+    analysis_tools: list[str] | None = None,
+    input_type_override: str | None = None,
+    user_id: int | None = None,
+    project_id: int | None = None,
 ) -> Job:
     if not sample_name.strip():
         raise ApiError(status_code=400, code="validation_error", message="`sample_name` is required.")
-    if not database_key.strip():
-        raise ApiError(status_code=400, code="validation_error", message="`database_key` is required.")
-    database_path = settings.resolve_database_root(database_key)
-    if not database_path.exists():
-        raise ApiError(
-            status_code=400,
-            code="database_not_found",
-            message=f"Configured database '{database_key}' does not exist.",
-            details={"database_key": database_key, "path": str(database_path)},
-        )
+
+    # Validate and default analysis_tools
+    if not analysis_tools:
+        analysis_tools = [AnalysisTool.KRAKEN2.value]
+    valid_tools = {t.value for t in AnalysisTool}
+    for tool in analysis_tools:
+        if tool not in valid_tools:
+            raise ApiError(status_code=400, code="validation_error", message=f"Unknown analysis tool: '{tool}'.")
+    if not analysis_tools:
+        raise ApiError(status_code=400, code="validation_error", message="At least one analysis tool must be selected.")
+
+    has_kraken2 = AnalysisTool.KRAKEN2.value in analysis_tools
+    has_esviritu = AnalysisTool.ESVIRITU.value in analysis_tools
+
+    # Validate database_key only when Kraken2 is selected
+    if has_kraken2:
+        if not database_key.strip():
+            raise ApiError(status_code=400, code="validation_error", message="`database_key` is required when Kraken2 is selected.")
+        database_path = settings.resolve_database_root(database_key)
+        if not database_path.exists():
+            raise ApiError(
+                status_code=400,
+                code="database_not_found",
+                message=f"Configured database '{database_key}' does not exist.",
+                details={"database_key": database_key, "path": str(database_path)},
+            )
+
+    if has_esviritu:
+        esviritu_db = settings.resolve_esviritu_db()
+        if esviritu_db is None:
+            raise ApiError(
+                status_code=400,
+                code="esviritu_db_not_found",
+                message="EsViritu database is not configured or does not exist.",
+            )
 
     read_1_name = read_1.filename or "read_1.fastq"
     detect_fastq_extension(read_1_name)
     read_2_name = read_2.filename if read_2 and read_2.filename else None
-    if read_2_name is not None:
+    if read_2_name is not None and input_type_override != "long_read":
         detect_fastq_extension(read_2_name)
         validate_paired_filenames(read_1_name, read_2_name)
 
@@ -109,8 +141,12 @@ def create_job(
                 size_bytes=size_1,
             )
         ]
-        input_type = InputType.SINGLE_END
-        if read_2_name is not None and read_2 is not None:
+        # Determine input type: override for long_read, otherwise auto-detect
+        if input_type_override == "long_read":
+            input_type = InputType.LONG_READ
+        else:
+            input_type = InputType.SINGLE_END
+        if input_type != InputType.LONG_READ and read_2_name is not None and read_2 is not None:
             stored_read_2 = paths.input_dir / build_stored_name(FileRole.READ_2.value, read_2_name)
             size_2 = save_upload(read_2, stored_read_2)
             file_rows.append(
@@ -145,17 +181,25 @@ def create_job(
                 started_at=now,
                 completed_at=now,
             ),
-            JobStep(job_id=job_id, step_name=StepName.KRAKEN2, status=StepStatus.PENDING),
-            JobStep(job_id=job_id, step_name=StepName.PARSE, status=StepStatus.PENDING),
-            JobStep(job_id=job_id, step_name=StepName.PUBLISH, status=StepStatus.PENDING),
         ]
+        if has_kraken2:
+            steps.append(JobStep(job_id=job_id, step_name=StepName.KRAKEN2, status=StepStatus.PENDING))
+            steps.append(JobStep(job_id=job_id, step_name=StepName.PARSE, status=StepStatus.PENDING))
+        if has_esviritu:
+            steps.append(JobStep(job_id=job_id, step_name=StepName.ESVIRITU, status=StepStatus.PENDING))
+            steps.append(JobStep(job_id=job_id, step_name=StepName.PARSE_ESVIRITU, status=StepStatus.PENDING))
+        steps.append(JobStep(job_id=job_id, step_name=StepName.PUBLISH, status=StepStatus.PENDING))
+
         job = Job(
             id=job_id,
+            user_id=user_id,
+            project_id=project_id,
             sample_name=sample_name.strip(),
             sample_type=sample_type.strip(),
             host_label=host_label.strip(),
             notes=notes.strip() if notes else None,
-            database_key=database_key.strip(),
+            database_key=database_key.strip() if database_key else "",
+            analysis_tools=analysis_tools,
             input_type=input_type,
             status=JobStatus.QUEUED,
             runner_mode=RunnerMode(settings.runner_mode.value),
@@ -208,6 +252,7 @@ def create_batch_jobs(
                 database_key=entry.get("database_key", ""),
                 read_1=r1_file,
                 read_2=r2_file,
+                analysis_tools=entry.get("analysis_tools", [AnalysisTool.KRAKEN2.value]),
             )
             created.append(BatchJobCreated(id=job_detail.id, sample_name=name, status=job_detail.status))
         except Exception as exc:
@@ -250,14 +295,18 @@ def set_step_status(
             return
 
 
-def list_jobs(session: Session, status: JobStatus | None, search: str | None) -> JobListResponse:
+def list_jobs(session: Session, status: JobStatus | None, search: str | None, *, project_id: int | None = None) -> JobListResponse:
+    from app.db.models import Project
     statement = (
-        select(Job, JobResult.classified_percent, JobResult.top_taxon_name)
+        select(Job, JobResult.classified_percent, JobResult.top_taxon_name, Project.name.label("project_name"))
         .outerjoin(JobResult, JobResult.job_id == Job.id)
+        .outerjoin(Project, Project.id == Job.project_id)
         .order_by(Job.created_at.desc())
     )
     if status is not None:
         statement = statement.where(Job.status == status)
+    if project_id is not None:
+        statement = statement.where(Job.project_id == project_id)
     if search:
         pattern = f"%{search.strip()}%"
         statement = statement.where(
@@ -277,6 +326,9 @@ def list_jobs(session: Session, status: JobStatus | None, search: str | None) ->
             sample_type=job.sample_type,
             host_label=job.host_label,
             database_key=job.database_key,
+            project_id=job.project_id,
+            project_name=project_name,
+            analysis_tools=job.analysis_tools or ["kraken2"],
             input_type=job.input_type.value,
             status=job.status.value,
             runner_mode=job.runner_mode.value,
@@ -289,7 +341,7 @@ def list_jobs(session: Session, status: JobStatus | None, search: str | None) ->
             classified_percent=classified_percent,
             top_taxon_name=top_taxon_name,
         )
-        for job, classified_percent, top_taxon_name in rows
+        for job, classified_percent, top_taxon_name, project_name in rows
     ]
     return JobListResponse(items=items, count=len(items))
 
@@ -310,7 +362,8 @@ def list_available_databases(settings: Settings) -> DatabaseListResponse:
                     path=str(child),
                 )
             )
-    return DatabaseListResponse(items=items)
+    esviritu_available = settings.resolve_esviritu_db() is not None
+    return DatabaseListResponse(items=items, esviritu_available=esviritu_available)
 
 
 def get_dashboard(session: Session, settings: Settings) -> DashboardResponse:
@@ -441,17 +494,28 @@ def read_log_summary(job: Job, lines: int = 20) -> list[str]:
     return [line.rstrip("\n") for line in content[-lines:]]
 
 
+def _get_primary_result(job: Job) -> JobResult | None:
+    """Return the first result (preferring kraken2) for backward-compatible snapshot."""
+    if not job.results:
+        return None
+    for r in job.results:
+        if r.tool_source == AnalysisTool.KRAKEN2.value:
+            return r
+    return job.results[0]
+
+
 def build_job_detail(job: Job) -> JobDetailResponse:
     result_snapshot = None
-    if job.result is not None:
+    primary = _get_primary_result(job)
+    if primary is not None:
         result_snapshot = {
-            "total_reads": job.result.total_reads,
-            "classified_reads": job.result.classified_reads,
-            "unclassified_reads": job.result.unclassified_reads,
-            "classified_percent": job.result.classified_percent,
-            "top_taxon_name": job.result.top_taxon_name,
-            "top_taxon_percent": job.result.top_taxon_percent,
-            "dominant_group": job.result.dominant_group,
+            "total_reads": primary.total_reads,
+            "classified_reads": primary.classified_reads,
+            "unclassified_reads": primary.unclassified_reads,
+            "classified_percent": primary.classified_percent,
+            "top_taxon_name": primary.top_taxon_name,
+            "top_taxon_percent": primary.top_taxon_percent,
+            "dominant_group": primary.dominant_group,
         }
     return JobDetailResponse(
         id=job.id,
@@ -460,6 +524,9 @@ def build_job_detail(job: Job) -> JobDetailResponse:
         host_label=job.host_label,
         notes=job.notes,
         database_key=job.database_key,
+        project_id=job.project_id,
+        project_name=job.project.name if job.project else None,
+        analysis_tools=job.analysis_tools or ["kraken2"],
         input_type=job.input_type.value,
         status=job.status.value,
         runner_mode=job.runner_mode.value,
@@ -492,7 +559,14 @@ def cancel_job(session: Session, job_id: str) -> JobMutationResponse:
             message="Job was removed from the queue by the user.",
             completed_at=now,
         )
-        for step_name in (StepName.KRAKEN2, StepName.PARSE, StepName.PUBLISH):
+        tools = job.analysis_tools or [AnalysisTool.KRAKEN2.value]
+        skip_steps = []
+        if AnalysisTool.KRAKEN2.value in tools:
+            skip_steps.extend([StepName.KRAKEN2, StepName.PARSE])
+        if AnalysisTool.ESVIRITU.value in tools:
+            skip_steps.extend([StepName.ESVIRITU, StepName.PARSE_ESVIRITU])
+        skip_steps.append(StepName.PUBLISH)
+        for step_name in skip_steps:
             set_step_status(
                 job,
                 step_name,
@@ -605,33 +679,24 @@ def retry_job(session: Session, job_id: str) -> JobMutationResponse:
         started_at=now,
         completed_at=now,
     )
-    set_step_status(
-        job,
-        StepName.KRAKEN2,
-        status=StepStatus.PENDING,
-        message=None,
-        log_path=None,
-        started_at=None,
-        completed_at=None,
-    )
-    set_step_status(
-        job,
-        StepName.PARSE,
-        status=StepStatus.PENDING,
-        message=None,
-        log_path=None,
-        started_at=None,
-        completed_at=None,
-    )
-    set_step_status(
-        job,
-        StepName.PUBLISH,
-        status=StepStatus.PENDING,
-        message=None,
-        log_path=None,
-        started_at=None,
-        completed_at=None,
-    )
+    # Reset all tool-specific steps that exist on this job
+    tools = job.analysis_tools or [AnalysisTool.KRAKEN2.value]
+    tool_steps = []
+    if AnalysisTool.KRAKEN2.value in tools:
+        tool_steps.extend([StepName.KRAKEN2, StepName.PARSE])
+    if AnalysisTool.ESVIRITU.value in tools:
+        tool_steps.extend([StepName.ESVIRITU, StepName.PARSE_ESVIRITU])
+    tool_steps.append(StepName.PUBLISH)
+    for step_name in tool_steps:
+        set_step_status(
+            job,
+            step_name,
+            status=StepStatus.PENDING,
+            message=None,
+            log_path=None,
+            started_at=None,
+            completed_at=None,
+        )
     session.add(job)
     session.commit()
     return JobMutationResponse(id=job.id, status=job.status.value, message="Job requeued.")
@@ -682,21 +747,17 @@ def publish_parse_output(
     output_path: Path,
     log_path: Path,
     derived_paths: dict[str, Path],
+    tool_source: str = "kraken2",
 ) -> None:
-    session.execute(delete(JobTaxon).where(JobTaxon.job_id == job.id))
-    session.execute(delete(JobArtifact).where(JobArtifact.job_id == job.id))
-    session.execute(
-        delete(JobFile).where(
-            JobFile.job_id == job.id,
-            JobFile.role.not_in([FileRole.READ_1, FileRole.READ_2]),
-        )
-    )
-    session.execute(delete(JobResult).where(JobResult.job_id == job.id))
+    # Clean up previous results for this tool only
+    session.execute(delete(JobTaxon).where(JobTaxon.job_id == job.id, JobTaxon.tool_source == tool_source))
+    session.execute(delete(JobResult).where(JobResult.job_id == job.id, JobResult.tool_source == tool_source))
     session.flush()
     session.add_all(
         [
             JobTaxon(
                 job_id=job.id,
+                tool_source=tool_source,
                 taxon_id=row.taxon_id,
                 taxon_name=row.taxon_name,
                 rank_code=row.rank_code,
@@ -715,6 +776,7 @@ def publish_parse_output(
     session.add(
         JobResult(
             job_id=job.id,
+            tool_source=tool_source,
             total_reads=metrics["total_reads"],
             classified_reads=metrics["classified_reads"],
             unclassified_reads=metrics["unclassified_reads"],
@@ -768,6 +830,121 @@ def publish_parse_output(
         )
 
 
+def publish_esviritu_output(
+    session: Session,
+    *,
+    job: Job,
+    parse_output,
+    log_path: Path,
+    derived_paths: dict[str, Path],
+    esviritu_output_dir: Path,
+) -> None:
+    from app.services.esviritu_parser import EsVirituParseOutput
+
+    tool_source = AnalysisTool.ESVIRITU.value
+    session.execute(delete(JobTaxon).where(JobTaxon.job_id == job.id, JobTaxon.tool_source == tool_source))
+    session.execute(delete(JobResult).where(JobResult.job_id == job.id, JobResult.tool_source == tool_source))
+    session.flush()
+
+    # Add taxonomy rows from EsViritu
+    session.add_all(
+        [
+            JobTaxon(
+                job_id=job.id,
+                tool_source=tool_source,
+                taxon_id=row.get("taxon_id"),
+                taxon_name=row["taxon_name"],
+                rank_code=row["rank_code"],
+                normalized_rank=row["normalized_rank"],
+                depth=row.get("depth", 0),
+                parent_taxon_id=row.get("parent_taxon_id"),
+                percent_of_reads=row.get("percent_of_reads", 0.0),
+                reads_direct=row.get("reads_direct", 0),
+                reads_clade=row.get("reads_clade", 0),
+                display_order=row.get("display_order", 0),
+            )
+            for row in parse_output.taxonomy_rows
+        ]
+    )
+
+    metrics = parse_output.summary_metrics
+    session.add(
+        JobResult(
+            job_id=job.id,
+            tool_source=tool_source,
+            total_reads=metrics.get("total_filtered_reads", 0),
+            classified_reads=metrics.get("total_viral_reads", 0),
+            unclassified_reads=max(
+                metrics.get("total_filtered_reads", 0) - metrics.get("total_viral_reads", 0), 0
+            ),
+            classified_percent=metrics.get("viral_percent", 0.0),
+            top_taxon_name=metrics.get("top_virus_name"),
+            top_taxon_percent=metrics.get("top_virus_rpkmf"),
+            dominant_group="virus",
+            virus_count=metrics.get("virus_count", 0),
+            total_filtered_reads=metrics.get("total_filtered_reads", 0),
+            detected_viruses_json={"items": parse_output.top_viruses},
+            coverage_summary_json={"items": parse_output.family_distribution},
+        )
+    )
+
+    # Register EsViritu artifacts
+    register_artifact(
+        session,
+        job=job,
+        artifact_type=ArtifactType.ESVIRITU_REPORT,
+        role=FileRole.ESVIRITU_REPORT,
+        label="EsViritu detected viruses",
+        path=esviritu_output_dir / f"{job.sample_name}.detected_virus.info.tsv",
+        sort_order=100,
+    )
+    register_artifact(
+        session,
+        job=job,
+        artifact_type=ArtifactType.ESVIRITU_OUTPUT,
+        role=FileRole.ESVIRITU_OUTPUT,
+        label="EsViritu taxonomy profile",
+        path=esviritu_output_dir / f"{job.sample_name}.tax_profile.tsv",
+        sort_order=110,
+    )
+    register_artifact(
+        session,
+        job=job,
+        artifact_type=ArtifactType.LOG,
+        role=FileRole.LOG,
+        label="EsViritu log",
+        path=log_path,
+        sort_order=120,
+    )
+    # Register the interactive HTML report (try both known naming patterns)
+    for html_name in [
+        f"{job.sample_name}_EsViritu_reactable.html",
+        f"{job.sample_name}.batch_detected_viruses.html",
+    ]:
+        html_report = esviritu_output_dir / html_name
+        if html_report.exists():
+            register_artifact(
+                session,
+                job=job,
+                artifact_type=ArtifactType.ESVIRITU_REPORT,
+                role=FileRole.ESVIRITU_REPORT,
+                label="EsViritu HTML report",
+                path=html_report,
+                sort_order=130,
+            )
+            break
+    for index, (name, path) in enumerate(sorted(derived_paths.items()), start=140):
+        register_artifact(
+            session,
+            job=job,
+            artifact_type=ArtifactType.DERIVED_JSON,
+            role=FileRole.DERIVED_JSON,
+            label=name,
+            path=path,
+            sort_order=index,
+        )
+
+
 def get_artifacts(session: Session, job_id: str) -> list[ArtifactResponse]:
     job = get_job_or_404(session, job_id)
     return serialize_artifacts(job)
@@ -802,29 +979,75 @@ def get_artifact_download(session: Session, job_id: str, artifact_id: int) -> Fi
 
 def get_results_summary(session: Session, job_id: str) -> ResultsSummaryResponse:
     job = get_job_or_404(session, job_id)
-    if job.result is None:
+    if not job.results:
         raise ApiError(
             status_code=409,
             code="results_not_ready",
             message=f"Results are not ready for job '{job_id}'.",
         )
+
+    tool_results: dict[str, ToolResultSummary] = {}
+    for result in job.results:
+        ts = result.tool_source
+        if ts == AnalysisTool.KRAKEN2.value:
+            tool_results[ts] = ToolResultSummary(
+                tool_source=ts,
+                classification_overview=result.summary_notes_json.get("classification_overview", ""),
+                summary_metrics={
+                    "total_reads": result.total_reads,
+                    "classified_reads": result.classified_reads,
+                    "unclassified_reads": result.unclassified_reads,
+                    "classified_percent": result.classified_percent,
+                    "top_taxon_name": result.top_taxon_name,
+                    "top_taxon_percent": result.top_taxon_percent,
+                    "dominant_group": result.dominant_group,
+                },
+                top_taxa=result.top_taxa_json.get("items", []),
+                phylum_distribution=result.phylum_distribution_json.get("items", []),
+                kingdom_distribution=result.kingdom_distribution_json.get("items", []),
+                hierarchy_flow=result.hierarchy_flow_json.get("items", []),
+            )
+        elif ts == AnalysisTool.ESVIRITU.value:
+            tool_results[ts] = ToolResultSummary(
+                tool_source=ts,
+                classification_overview=f"Detected {result.virus_count or 0} viruses from {result.total_filtered_reads or 0} filtered reads.",
+                summary_metrics={
+                    "total_reads": result.total_reads,
+                    "classified_reads": result.classified_reads,
+                    "unclassified_reads": result.unclassified_reads,
+                    "classified_percent": result.classified_percent,
+                    "top_taxon_name": result.top_taxon_name,
+                    "top_taxon_percent": result.top_taxon_percent,
+                    "dominant_group": result.dominant_group,
+                },
+                virus_count=result.virus_count,
+                total_filtered_reads=result.total_filtered_reads,
+                top_viruses=(result.detected_viruses_json or {}).get("items", []),
+                family_distribution=(result.coverage_summary_json or {}).get("items", []),
+                html_report_url=f"/api/v1/jobs/{job.id}/esviritu-report",
+            )
+
+    # Backward-compatible flat fields from primary result
+    primary = _get_primary_result(job)
     return ResultsSummaryResponse(
         job_id=job.id,
         status=job.status.value,
-        classification_overview=job.result.summary_notes_json.get("classification_overview", ""),
+        analysis_tools=job.analysis_tools or ["kraken2"],
+        tool_results=tool_results,
+        classification_overview=primary.summary_notes_json.get("classification_overview", "") if primary else "",
         summary_metrics={
-            "total_reads": job.result.total_reads,
-            "classified_reads": job.result.classified_reads,
-            "unclassified_reads": job.result.unclassified_reads,
-            "classified_percent": job.result.classified_percent,
-            "top_taxon_name": job.result.top_taxon_name,
-            "top_taxon_percent": job.result.top_taxon_percent,
-            "dominant_group": job.result.dominant_group,
-        },
-        top_taxa=job.result.top_taxa_json.get("items", []),
-        phylum_distribution=job.result.phylum_distribution_json.get("items", []),
-        kingdom_distribution=job.result.kingdom_distribution_json.get("items", []),
-        hierarchy_flow=job.result.hierarchy_flow_json.get("items", []),
+            "total_reads": primary.total_reads,
+            "classified_reads": primary.classified_reads,
+            "unclassified_reads": primary.unclassified_reads,
+            "classified_percent": primary.classified_percent,
+            "top_taxon_name": primary.top_taxon_name,
+            "top_taxon_percent": primary.top_taxon_percent,
+            "dominant_group": primary.dominant_group,
+        } if primary else {},
+        top_taxa=primary.top_taxa_json.get("items", []) if primary else [],
+        phylum_distribution=primary.phylum_distribution_json.get("items", []) if primary else [],
+        kingdom_distribution=primary.kingdom_distribution_json.get("items", []) if primary else [],
+        hierarchy_flow=primary.hierarchy_flow_json.get("items", []) if primary else [],
         artifact_links=serialize_artifacts(job),
     )
 
@@ -837,15 +1060,16 @@ def get_results_table(
     rank: str | None,
     page: int,
     page_size: int,
+    tool_source: str = "kraken2",
 ) -> ResultsTableResponse:
     job = get_job_or_404(session, job_id)
-    if job.result is None:
+    if not job.results:
         raise ApiError(
             status_code=409,
             code="results_not_ready",
             message=f"Results are not ready for job '{job_id}'.",
         )
-    statement = select(JobTaxon).where(JobTaxon.job_id == job_id)
+    statement = select(JobTaxon).where(JobTaxon.job_id == job_id, JobTaxon.tool_source == tool_source)
     if search:
         pattern = f"%{search.strip()}%"
         statement = statement.where(
@@ -880,6 +1104,7 @@ def get_results_table(
     ]
     return ResultsTableResponse(
         job_id=job_id,
+        tool_source=tool_source,
         page=page,
         page_size=page_size,
         total=total,
@@ -926,7 +1151,7 @@ def get_comparison(
     stacked: dict[str, list[StackedCompositionEntry]] = {}
 
     for job in jobs:
-        r: JobResult | None = job.result
+        r: JobResult | None = _get_primary_result(job)
 
         # Diversity indices from species-level data
         species_taxa = (

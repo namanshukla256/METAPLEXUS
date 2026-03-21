@@ -25,8 +25,6 @@ const columns = [
   { key: "percent_of_reads", label: "% of All Reads" },
   { key: "reads_direct", label: "# of Reads" },
   { key: "reads_clade", label: "Reads w/ Children", tooltip: "Total reads assigned to this taxon and all its descendants" },
-  { key: "est_depth", label: "Est. Depth", tooltip: "Requires genome size reference data" },
-  { key: "est_abundance", label: "Est. Abundance" },
 ];
 
 function SortIcon({ active, direction }) {
@@ -48,7 +46,7 @@ function exportRowCsv(row) {
 }
 
 function exportCsv(items, filename) {
-  const headers = ["Organism Name", "Rank", "Tax ID", "% of All Reads", "# of Reads", "Reads w/ Children", "Est. Depth", "Est. Abundance"];
+  const headers = ["Organism Name", "Rank", "Tax ID", "% of All Reads", "# of Reads", "Reads w/ Children"];
   const rows = items.map((r) => [
     r.taxon_name,
     r.normalized_rank,
@@ -56,8 +54,6 @@ function exportCsv(items, filename) {
     r.percent_of_reads?.toFixed(4) ?? "",
     r.reads_direct ?? "",
     r.reads_clade ?? "",
-    "",
-    r.normalized_rank === "species" ? r.percent_of_reads?.toFixed(2) + "%" : "",
   ]);
   const csv = [headers, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -123,7 +119,7 @@ export function ResultTable({
         <button
           className="secondary-button export-btn"
           type="button"
-          onClick={() => exportCsv(items, `metaplexus-results-${jobId || "export"}.csv`)}
+          onClick={() => exportCsv(items, `s2a-bio-results-${jobId || "export"}.csv`)}
           disabled={!items?.length}
         >
           Save CSV
@@ -187,8 +183,6 @@ export function ResultTable({
                     <td className="mono">{formatPercent(row.percent_of_reads, 2)}</td>
                     <td className="mono">{formatNumber(row.reads_direct)}</td>
                     <td className="mono">{formatNumber(row.reads_clade)}</td>
-                    <td className="mono" title="Requires genome size reference data">{"\u2014"}</td>
-                    <td className="mono">{isSpecies ? formatPercent(row.percent_of_reads, 2) : "\u2014"}</td>
                     <td className="table-actions-cell">
                       {isHighConfidence && <span className="confidence-star" title="High confidence call">{"\u2605"}</span>}
                       <button className="row-download-btn" type="button" title="Download row" onClick={() => exportRowCsv(row)}>{"\u2913"}</button>

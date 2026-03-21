@@ -29,14 +29,71 @@ export function buildApiUrl(path, params) {
 
 export async function apiRequest(path, options = {}) {
   const { params, headers, body, ...rest } = options;
+
+  // Inject auth token if available
+  const authToken = localStorage.getItem("s2a-bio-access-token");
+  const mergedHeaders = {
+    Accept: "application/json",
+    ...headers,
+  };
+  if (authToken && !mergedHeaders.Authorization) {
+    mergedHeaders.Authorization = `Bearer ${authToken}`;
+  }
+
   const response = await fetch(buildApiUrl(path, params), {
     ...rest,
-    headers: {
-      Accept: "application/json",
-      ...headers,
-    },
+    headers: mergedHeaders,
     body,
   });
+
+  // Handle 401 — attempt token refresh (skip for auth endpoints to avoid loops)
+  if (response.status === 401 && !path.startsWith("/auth/")) {
+    const refreshToken = localStorage.getItem("s2a-bio-refresh-token");
+    if (refreshToken) {
+      try {
+        const refreshResp = await fetch(buildApiUrl("/auth/refresh"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        });
+        if (refreshResp.ok) {
+          const data = await refreshResp.json();
+          localStorage.setItem("s2a-bio-access-token", data.access_token);
+          localStorage.setItem("s2a-bio-refresh-token", data.refresh_token);
+          localStorage.setItem("s2a-bio-user", JSON.stringify(data.user));
+          // Retry original request with new token
+          mergedHeaders.Authorization = `Bearer ${data.access_token}`;
+          const retryResponse = await fetch(buildApiUrl(path, params), {
+            ...rest,
+            headers: mergedHeaders,
+            body,
+          });
+          if (!retryResponse.ok) {
+            const retryPayload = await retryResponse.json().catch(() => null);
+            const retryError = retryPayload?.error;
+            throw new ApiError(
+              retryError?.message || `Request failed with status ${retryResponse.status}.`,
+              retryResponse.status,
+              retryError?.details || null,
+              retryError?.code || "request_failed",
+            );
+          }
+          const ct = retryResponse.headers.get("content-type") || "";
+          return ct.includes("application/json") ? retryResponse.json() : retryResponse;
+        }
+      } catch (err) {
+        if (err instanceof ApiError) throw err;
+        // Refresh failed — fall through to clear auth
+      }
+      // Refresh failed — clear tokens and redirect to login
+      localStorage.removeItem("s2a-bio-access-token");
+      localStorage.removeItem("s2a-bio-refresh-token");
+      localStorage.removeItem("s2a-bio-user");
+      window.location.href = "/login";
+      return;
+    }
+  }
+
   if (!response.ok) {
     let payload = null;
     try {

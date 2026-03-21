@@ -69,7 +69,8 @@ export function BatchSampleTable({ pairs, metadata, onChange, sharedDefaults, on
           <tbody>
             {pairs.map((pair, i) => {
               const m = metadata[i] || {};
-              const valid = m.sample_name && m.database_key;
+              const hasKraken2 = (m.analysis_tools || ["kraken2"]).includes("kraken2");
+              const valid = m.sample_name && (hasKraken2 ? m.database_key : true);
               return (
                 <tr key={pair.name + i}>
                   <td>

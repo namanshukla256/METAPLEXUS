@@ -10,7 +10,7 @@ from app.core.enums import RunnerMode
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = BACKEND_DIR.parent
 DEFAULT_DATA_DIR = PROJECT_ROOT / "data"
-DEFAULT_DATABASE_URL = f"sqlite:///{(DEFAULT_DATA_DIR / 'metaplexus.db').resolve()}"
+DEFAULT_DATABASE_URL = f"sqlite:///{(DEFAULT_DATA_DIR / 's2a-bio.db').resolve()}"
 
 
 class Settings(BaseSettings):
@@ -28,6 +28,16 @@ class Settings(BaseSettings):
     kraken2_threads: int = Field(default=8, alias="KRAKEN2_THREADS")
     kraken2_image: str = Field(default="staphb/kraken2:latest", alias="KRAKEN2_IMAGE")
     kraken2_platform: str | None = Field(default=None, alias="KRAKEN2_PLATFORM")
+
+    # EsViritu settings
+    esviritu_db_path: Path | None = Field(default=None, alias="ESVIRITU_DB_PATH")
+    esviritu_image: str = Field(
+        default="s2a-bio/esviritu:latest",
+        alias="ESVIRITU_IMAGE",
+    )
+    esviritu_platform: str | None = Field(default=None, alias="ESVIRITU_PLATFORM")
+    default_analysis_tools: str = Field(default="kraken2", alias="DEFAULT_ANALYSIS_TOOLS")
+
     worker_poll_seconds: float = Field(default=2.0, alias="WORKER_POLL_SECONDS")
     worker_idle_sleep_seconds: float = Field(
         default=3.0,
@@ -48,6 +58,12 @@ class Settings(BaseSettings):
         ],
         alias="CORS_ORIGINS",
     )
+
+    # JWT / Auth settings
+    jwt_secret_key: str = Field(default="CHANGE-ME-IN-PRODUCTION", alias="JWT_SECRET_KEY")
+    jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
+    jwt_access_token_expire_minutes: int = Field(default=30, alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES")
+    jwt_refresh_token_expire_days: int = Field(default=7, alias="JWT_REFRESH_TOKEN_EXPIRE_DAYS")
 
     # LLM / Agent settings
     llm_provider: str = Field(default="groq", alias="LLM_PROVIDER")
@@ -71,6 +87,14 @@ class Settings(BaseSettings):
         if root not in candidate.parents and candidate != root:
             raise ValueError("Resolved database path escapes KRAKEN2_DB_ROOT.")
         return candidate
+
+    def resolve_esviritu_db(self) -> Path | None:
+        if self.esviritu_db_path is None:
+            return None
+        resolved = self.esviritu_db_path.resolve()
+        if not resolved.exists():
+            return None
+        return resolved
 
 
 @lru_cache(maxsize=1)
