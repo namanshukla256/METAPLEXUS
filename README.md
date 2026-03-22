@@ -30,14 +30,24 @@ brew install --cask docker
 
 After installing Docker Desktop, open it once and wait until Docker is running.
 
-## 2. Clone the Repository
+## 2. Recommended Path on Windows
+
+If you are on Windows and using PowerShell, prefer the Docker Compose workflow in this README.
+
+Why:
+
+- The checked-in `myenv/` in some workspaces may be a Linux/WSL virtualenv and is not reusable from native PowerShell.
+- Docker Compose avoids local Python interpreter mismatch issues.
+- The frontend should be installed with `npm.cmd` from PowerShell, not bare `npm`, if script execution policy blocks `npm.ps1`.
+
+## 3. Clone the Repository
 
 ```bash
 git clone https://github.com/namanshukla-ak/METAPLEXUS.git
 cd METAPLEXUS
 ```
 
-## 3. Quickstart on Any OS (Docker Compose)
+## 4. Quickstart on Any OS (Docker Compose)
 
 This is the simplest way to run the full app on Windows, Linux, or macOS.
 
@@ -72,7 +82,43 @@ Notes:
 - If you only want a no-analysis demo flow, keep `RUNNER_MODE=mock` in `.env`.
 - For Apple Silicon with amd64 Kraken2 image, use `KRAKEN2_PLATFORM=linux/amd64` in `.env`.
 
-## 4. One-Time Setup (Non-Docker, Optional)
+### Windows PowerShell Notes
+
+Use these commands from the repo root:
+
+```powershell
+Copy-Item .env.compose.example .env
+docker compose up --build -d
+```
+
+Open:
+
+- Frontend: `http://127.0.0.1:5173`
+- Backend API: `http://127.0.0.1:8000`
+
+To stop:
+
+```powershell
+docker compose down
+```
+
+## 5. Frontend Dependency Install (Optional for Local Frontend Work)
+
+If you want to run or build the frontend outside Docker:
+
+```powershell
+cd frontend
+npm.cmd install
+```
+
+If PowerShell blocks `npm`, use `npm.cmd` consistently for install/build/dev commands:
+
+```powershell
+npm.cmd run dev
+npm.cmd run build
+```
+
+## 6. One-Time Setup (Non-Docker, Optional)
 
 Run the setup script from the project root:
 
@@ -88,6 +134,12 @@ This script will:
 - Run database migrations (`alembic upgrade head`)
 - Pull Docker image `staphb/kraken2:latest`
 - Create `backend/.env` from `backend/.env.example` (if missing)
+
+Note for Windows users:
+
+- `scripts/setup_local.sh`, `scripts/start_local.sh`, and `scripts/stop_local.sh` are shell scripts intended for bash/zsh/WSL.
+- If you are using native PowerShell, the Docker Compose path is the supported default.
+- If you want a native Windows Python setup, create a fresh Windows virtualenv instead of reusing a Linux-created `myenv/`.
 
 ### EsViritu Setup (Optional)
 
@@ -112,7 +164,7 @@ ESVIRITU_DB_PATH=../data/esviritu_DB/v3.2.4
 ESVIRITU_IMAGE=s2a-bio/esviritu:latest
 ```
 
-## 5. Configure Environment Variables
+## 7. Configure Environment Variables
 
 Open `backend/.env` and set your API key.
 
@@ -126,7 +178,7 @@ GROQ_MODEL=llama-3.3-70b-versatile
 
 A full sample file is provided at `backend/.env.example`.
 
-## 6. Start the App
+## 8. Start the App
 
 ### Option A: Automated startup script (recommended)
 
@@ -167,7 +219,14 @@ npm run dev
 
 Open: `http://127.0.0.1:5173`
 
-## 7. Using the App
+PowerShell frontend command:
+
+```powershell
+cd frontend
+npm.cmd run dev
+```
+
+## 9. Using the App
 
 ### Upload and Analyze
 
@@ -187,7 +246,7 @@ Open: `http://127.0.0.1:5173`
 
 Select 2-5 completed jobs for side-by-side comparison with stacked bar charts and diversity indices.
 
-## 8. Seed Demo Data (Optional)
+## 10. Seed Demo Data (Optional)
 
 Fast mock fixtures (no real Kraken2 run):
 
@@ -202,7 +261,7 @@ env PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin \
   ./myenv/bin/python backend/scripts/seed_jobs.py --mode real --replace-existing
 ```
 
-## 9. Local QA (Optional)
+## 11. Local QA (Optional)
 
 Quick mock QA:
 
@@ -217,7 +276,7 @@ env PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin \
   ./myenv/bin/python backend/scripts/run_local_qa.py --mode kraken2 --replace-existing
 ```
 
-## 10. Stop Everything
+## 12. Stop Everything
 
 Use the helper:
 
@@ -227,15 +286,17 @@ bash scripts/stop_local.sh
 
 Or stop manually with `Ctrl+C` in each terminal.
 
-## 11. Common Issues
+## 13. Common Issues
 
 - **Docker not running**: Start Docker Desktop, then retry.
 - **Port already in use**: Run `bash scripts/stop_local.sh`, then restart.
 - **Missing API key errors for chat**: Ensure `backend/.env` has a valid provider and key.
 - **Frontend cannot call backend**: Confirm backend is on `127.0.0.1:8000` and frontend is on `127.0.0.1:5173`.
 - **EsViritu segfault on Apple Silicon**: Make sure you built the native image with `docker build -t s2a-bio/esviritu:latest docker/esviritu/` and that `ESVIRITU_PLATFORM` is NOT set in `.env`.
+- **`npm` is blocked in PowerShell**: Use `npm.cmd` instead of `npm`.
+- **`myenv` exists but Python commands fail on Windows**: The virtualenv was likely created under Linux/WSL. Create a new Windows venv or use Docker Compose.
 
-## 12. Useful Commands
+## 14. Useful Commands
 
 ```bash
 # Backend only
@@ -254,7 +315,23 @@ source myenv/bin/activate && cd backend && alembic upgrade head
 docker build -t s2a-bio/esviritu:latest docker/esviritu/
 ```
 
-## 13. Security Note
+PowerShell equivalents:
+
+```powershell
+# Frontend only
+cd frontend
+npm.cmd run dev
+
+# Reinstall frontend deps
+cd frontend
+npm.cmd install
+
+# Docker app stack
+docker compose up --build -d
+docker compose down
+```
+
+## 15. Security Note
 
 - Never commit real secrets.
 - Keep real keys only in `backend/.env`.

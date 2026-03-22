@@ -1,23 +1,21 @@
 from __future__ import annotations
 
-import subprocess
-import time
 from pathlib import Path
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.errors import ApiError, JobCanceledError
+from app.core.errors import ApiError
 from app.core.enums import FileRole
 from app.db.models import Job, JobFile
+from app.services.docker_runtime import run_container_job
 
 
 def build_esviritu_command(
     settings: Settings,
     job: Job,
     read_files: list[JobFile],
-) -> list[str]:
+) -> tuple[str, list[str], dict[str, dict[str, str]], dict[str, str]]:
     input_dir = Path(job.original_input_dir).resolve()
     output_dir = Path(job.output_dir).resolve()
     esviritu_db = settings.resolve_esviritu_db()
@@ -42,28 +40,10 @@ def build_esviritu_command(
     paired = read_2 is not None
 
     command = [
-        "docker",
-        "run",
-        "--rm",
+        "EsViritu",
+        "-r",
+        f"/input/{read_1.stored_name}",
     ]
-    if settings.esviritu_platform:
-        command.extend(["--platform", settings.esviritu_platform])
-    command.extend(
-        [
-            "-v",
-            f"{input_dir}:/input:ro",
-            "-v",
-            f"{output_dir}:/output",
-            "-v",
-            f"{esviritu_db}:/db:ro",
-            "-e",
-            "ESVIRITU_DB=/db",
-            settings.esviritu_image,
-            "EsViritu",
-            "-r",
-            f"/input/{read_1.stored_name}",
-        ]
-    )
     if paired:
         command.append(f"/input/{read_2.stored_name}")
     command.extend(
@@ -76,7 +56,13 @@ def build_esviritu_command(
             "paired" if paired else "unpaired",
         ]
     )
-    return command
+    volumes = {
+        str(input_dir): {"bind": "/input", "mode": "ro"},
+        str(output_dir): {"bind": "/output", "mode": "rw"},
+        str(esviritu_db): {"bind": "/db", "mode": "ro"},
+    }
+    environment = {"ESVIRITU_DB": "/db"}
+    return settings.esviritu_image, command, volumes, environment
 
 
 def run_esviritu_job(
@@ -90,46 +76,29 @@ def run_esviritu_job(
         for job_file in job.files
         if job_file.role in {FileRole.READ_1, FileRole.READ_2}
     ]
-    command = build_esviritu_command(settings, job, read_files)
+    image, command, volumes, environment = build_esviritu_command(settings, job, read_files)
     esviritu_output_dir = Path(job.output_dir) / "esviritu"
     esviritu_output_dir.mkdir(parents=True, exist_ok=True)
 
-    with log_path.open("w", encoding="utf-8") as log_handle:
-        log_handle.write("Executing EsViritu via Docker\n")
-        log_handle.write(" ".join(command) + "\n\n")
-        process = subprocess.Popen(
-            command,
-            stdout=log_handle,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        job.worker_pid = process.pid
+    def _on_started(pid: int | None) -> None:
+        job.worker_pid = pid
         session.add(job)
         session.commit()
 
-        while True:
-            return_code = process.poll()
-            if return_code is not None:
-                break
-            session.expire_all()
-            cancel_requested_at = session.execute(
-                select(Job.cancel_requested_at).where(Job.id == job.id)
-            ).scalar_one()
-            if cancel_requested_at is not None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                raise JobCanceledError("Running EsViritu process was canceled.")
-            time.sleep(settings.worker_heartbeat_seconds)
-
-        if return_code != 0:
-            raise ApiError(
-                status_code=500,
-                code="runner_failed",
-                message=f"EsViritu exited with code {return_code}.",
-                details={"job_id": job.id, "log_path": str(log_path)},
-            )
+    run_container_job(
+        session=session,
+        job=job,
+        settings=settings,
+        log_path=log_path,
+        image=image,
+        command=command,
+        volumes=volumes,
+        description="EsViritu",
+        platform=settings.esviritu_platform,
+        environment=environment,
+        error_label="EsViritu",
+        cancel_message="Running EsViritu process was canceled.",
+        on_started=_on_started,
+    )
 
     return esviritu_output_dir

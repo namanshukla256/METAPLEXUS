@@ -1,20 +1,75 @@
-import { useState } from "react";
-import { getApiBaseUrl } from "../lib/api";
+import { useEffect, useMemo, useState } from "react";
+import { apiRequest } from "../lib/api";
 import { VirusDetectionTable } from "./VirusDetectionTable";
 
 export function EsVirituResults({ toolResult }) {
   const [reportExpanded, setReportExpanded] = useState(true);
+  const [reportHtml, setReportHtml] = useState("");
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState("");
+  const metrics = toolResult?.summary_metrics || {};
+  const topViruses = toolResult?.top_viruses || [];
+  const familyDist = toolResult?.family_distribution || [];
+  const reportPath = toolResult?.html_report_url || null;
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadReport() {
+      if (!reportPath) {
+        setReportHtml("");
+        setReportError("");
+        return;
+      }
+
+      setReportLoading(true);
+      setReportError("");
+
+      try {
+        const response = await apiRequest(reportPath, {
+          headers: { Accept: "text/html" },
+        });
+        const html = await response.text();
+        if (!cancelled) {
+          setReportHtml(html);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setReportHtml("");
+          setReportError(error.message || "Unable to load the EsViritu report.");
+        }
+      } finally {
+        if (!cancelled) {
+          setReportLoading(false);
+        }
+      }
+    }
+
+    loadReport();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reportPath]);
+
+  const reportBlobUrl = useMemo(() => {
+    if (!reportHtml) {
+      return null;
+    }
+    return URL.createObjectURL(new Blob([reportHtml], { type: "text/html" }));
+  }, [reportHtml]);
+
+  useEffect(() => {
+    return () => {
+      if (reportBlobUrl) {
+        URL.revokeObjectURL(reportBlobUrl);
+      }
+    };
+  }, [reportBlobUrl]);
 
   if (!toolResult) {
     return <div className="panel-note">No EsViritu results available.</div>;
   }
-
-  const metrics = toolResult.summary_metrics || {};
-  const topViruses = toolResult.top_viruses || [];
-  const familyDist = toolResult.family_distribution || [];
-  const reportUrl = toolResult.html_report_url
-    ? `${getApiBaseUrl()}${toolResult.html_report_url}`.replace("/api/v1/api/v1", "/api/v1")
-    : null;
 
   return (
     <div className="page-stack">
@@ -34,16 +89,22 @@ export function EsVirituResults({ toolResult }) {
         </div>
       </section>
 
-      {reportUrl && (
+      {reportPath && (
         <section className="panel">
           <div className="panel-title-row">
             <div className="panel-title">EsViritu Interactive Report</div>
             <div style={{ display: "flex", gap: 8 }}>
               <a
                 className="secondary-button"
-                href={reportUrl}
+                href={reportBlobUrl || "#"}
                 target="_blank"
                 rel="noopener noreferrer"
+                aria-disabled={!reportBlobUrl}
+                onClick={(event) => {
+                  if (!reportBlobUrl) {
+                    event.preventDefault();
+                  }
+                }}
               >
                 Open in new tab
               </a>
@@ -56,9 +117,11 @@ export function EsVirituResults({ toolResult }) {
               </button>
             </div>
           </div>
+          {reportLoading && <div className="panel-note">Loading EsViritu report…</div>}
+          {reportError && <div className="message-block danger">{reportError}</div>}
           {reportExpanded && (
             <iframe
-              src={reportUrl}
+              srcDoc={reportHtml}
               title="EsViritu Report"
               className="esviritu-report-frame"
             />

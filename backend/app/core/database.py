@@ -4,7 +4,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
-from app.db.models import Base
 
 
 settings = get_settings()
@@ -22,5 +21,5 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
-    Base.metadata.create_all(bind=engine)
+    settings.resolve_database_path().parent.mkdir(parents=True, exist_ok=True)
 
