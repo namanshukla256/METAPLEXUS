@@ -15,7 +15,25 @@ export function getApiBaseUrl() {
 }
 
 export function buildApiUrl(path, params) {
-  const url = new URL(`${getApiBaseUrl()}${path}`);
+  const apiBaseUrl = getApiBaseUrl();
+  let normalizedPath = path;
+
+  if (/^https?:\/\//i.test(path)) {
+    normalizedPath = path;
+  } else {
+    const apiBase = new URL(apiBaseUrl);
+    const basePath = apiBase.pathname.replace(/\/$/, "");
+    if (path.startsWith(basePath + "/")) {
+      normalizedPath = path.slice(basePath.length);
+    }
+    if (!normalizedPath.startsWith("/")) {
+      normalizedPath = `/${normalizedPath}`;
+    }
+  }
+
+  const url = /^https?:\/\//i.test(normalizedPath)
+    ? new URL(normalizedPath)
+    : new URL(`${apiBaseUrl}${normalizedPath}`);
   if (params) {
     Object.entries(params).forEach(([key, value]) => {
       if (value === undefined || value === null || value === "") {
