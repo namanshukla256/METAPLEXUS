@@ -6,25 +6,39 @@ import { JobsPage } from "./JobsPage";
 import { UploadPage } from "./UploadPage";
 
 const useDatabasesQuery = vi.fn();
+const useRuntimeOptionsQuery = vi.fn();
 const useCreateJobMutation = vi.fn();
+const useBatchCreateMutation = vi.fn();
+const useCreateProjectMutation = vi.fn();
 const useJobsQuery = vi.fn();
 const useCancelJobMutation = vi.fn();
 const useRetryJobMutation = vi.fn();
+const useDeleteJobMutation = vi.fn();
+const useProjectsQuery = vi.fn();
 const useJobDetailQuery = vi.fn();
 const useResultsSummaryQuery = vi.fn();
 const useResultsTableQuery = vi.fn();
 
-vi.mock("../hooks/queries", () => ({
-  ACTIVE_JOB_STATUSES: new Set(["pending", "queued", "running", "parsing"]),
-  useDatabasesQuery: () => useDatabasesQuery(),
-  useCreateJobMutation: () => useCreateJobMutation(),
-  useJobsQuery: () => useJobsQuery(),
-  useCancelJobMutation: () => useCancelJobMutation(),
-  useRetryJobMutation: () => useRetryJobMutation(),
-  useJobDetailQuery: () => useJobDetailQuery(),
-  useResultsSummaryQuery: () => useResultsSummaryQuery(),
-  useResultsTableQuery: () => useResultsTableQuery(),
-}));
+vi.mock("../hooks/queries", async () => {
+  const actual = await vi.importActual("../hooks/queries");
+  return {
+    ...actual,
+    ACTIVE_JOB_STATUSES: new Set(["pending", "queued", "running", "parsing"]),
+    useDatabasesQuery: () => useDatabasesQuery(),
+    useRuntimeOptionsQuery: () => useRuntimeOptionsQuery(),
+    useCreateJobMutation: () => useCreateJobMutation(),
+    useBatchCreateMutation: () => useBatchCreateMutation(),
+    useCreateProjectMutation: () => useCreateProjectMutation(),
+    useJobsQuery: () => useJobsQuery(),
+    useCancelJobMutation: () => useCancelJobMutation(),
+    useRetryJobMutation: () => useRetryJobMutation(),
+    useDeleteJobMutation: () => useDeleteJobMutation(),
+    useProjectsQuery: () => useProjectsQuery(),
+    useJobDetailQuery: () => useJobDetailQuery(),
+    useResultsSummaryQuery: () => useResultsSummaryQuery(),
+    useResultsTableQuery: () => useResultsTableQuery(),
+  };
+});
 
 describe("responsive page checks", () => {
   beforeEach(() => {
@@ -34,7 +48,21 @@ describe("responsive page checks", () => {
       isLoading: false,
       data: { items: [{ key: "k2_viral_20260226", label: "k2 viral 20260226" }] },
     });
+    useRuntimeOptionsQuery.mockReturnValue({
+      isLoading: false,
+      data: {
+        default_config: { hardware_profile: "custom", cpu_cores: 8, memory_gb: null },
+        presets: {
+          low: { hardware_profile: "low", cpu_cores: 2, memory_gb: 4 },
+          standard: { hardware_profile: "standard", cpu_cores: 4, memory_gb: 8 },
+          high: { hardware_profile: "high", cpu_cores: 8, memory_gb: 16 },
+          custom: { hardware_profile: "custom", cpu_cores: 8, memory_gb: null },
+        },
+      },
+    });
     useCreateJobMutation.mockReturnValue({ mutateAsync: vi.fn(), isPending: false, isError: false });
+    useBatchCreateMutation.mockReturnValue({ mutateAsync: vi.fn(), isPending: false, isError: false });
+    useCreateProjectMutation.mockReturnValue({ mutateAsync: vi.fn(), isPending: false, isError: false });
     useJobsQuery.mockReturnValue({
       isLoading: false,
       isError: false,
@@ -55,6 +83,8 @@ describe("responsive page checks", () => {
     });
     useCancelJobMutation.mockReturnValue({ mutate: vi.fn() });
     useRetryJobMutation.mockReturnValue({ mutate: vi.fn() });
+    useDeleteJobMutation.mockReturnValue({ mutate: vi.fn() });
+    useProjectsQuery.mockReturnValue({ data: { items: [] } });
     useJobDetailQuery.mockReturnValue({
       isLoading: false,
       isError: false,
@@ -97,6 +127,6 @@ describe("responsive page checks", () => {
     expect(screen.getByText("alpha_sample")).toBeInTheDocument();
 
     renderRoute(<JobResultsPage />, { route: "/jobs/job-1", path: "/jobs/:id" });
-    expect(screen.getByText(/most classified reads map to/i)).toBeInTheDocument();
+    expect(screen.getByText(/total reads/i)).toBeInTheDocument();
   });
 });

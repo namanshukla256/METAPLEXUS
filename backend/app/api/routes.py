@@ -17,6 +17,7 @@ from app.schemas.jobs import ArtifactResponse, JobDetailResponse, JobListRespons
 from app.schemas.batch import BatchCreateResponse, BatchSampleEntry
 from app.schemas.compare import CompareResponse
 from app.schemas.results import ResultsSummaryResponse, ResultsTableResponse
+from app.schemas.runtime import RuntimeOptionsResponse
 from app.services.jobs import (
     build_job_detail,
     cancel_job,
@@ -34,6 +35,7 @@ from app.services.jobs import (
     list_jobs,
     retry_job,
 )
+from app.services.runtime_config import get_runtime_options, parse_runtime_config_json
 
 
 router = APIRouter(prefix="/api/v1")
@@ -77,15 +79,21 @@ def databases(settings: Settings = Depends(get_app_settings), _user: User = Depe
     return list_available_databases(settings)
 
 
+@router.get("/runtime-options", response_model=RuntimeOptionsResponse)
+def runtime_options(settings: Settings = Depends(get_app_settings), _user: User = Depends(get_current_user)) -> RuntimeOptionsResponse:
+    return get_runtime_options(settings)
+
+
 @router.get("/jobs", response_model=JobListResponse)
 def jobs_list(
     status: JobStatus | None = Query(default=None),
     search: str | None = Query(default=None),
     project_id: int | None = Query(default=None),
     session: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
     _user: User = Depends(get_current_user),
 ) -> JobListResponse:
-    return list_jobs(session, status, search, project_id=project_id)
+    return list_jobs(session, status, search, settings, project_id=project_id)
 
 
 @router.post("/jobs", response_model=JobDetailResponse, status_code=201)
@@ -96,6 +104,7 @@ def jobs_create(
     notes: str | None = Form(default=None),
     database_key: str = Form(default=""),
     analysis_tools: str = Form(default="kraken2"),
+    runtime_config_json: str | None = Form(default=None),
     input_type: str | None = Form(default=None),
     project_id: int | None = Form(default=None),
     read_1: UploadFile = File(...),
@@ -105,6 +114,7 @@ def jobs_create(
     user: User = Depends(get_current_user),
 ) -> JobDetailResponse:
     tools_list = [t.strip() for t in analysis_tools.split(",") if t.strip()]
+    runtime_config = parse_runtime_config_json(runtime_config_json)
     job = create_job(
         session,
         settings,
@@ -116,11 +126,12 @@ def jobs_create(
         read_1=read_1,
         read_2=read_2,
         analysis_tools=tools_list,
+        runtime_config=runtime_config,
         input_type_override=input_type,
         user_id=user.id,
         project_id=project_id,
     )
-    return build_job_detail(job)
+    return build_job_detail(job, settings)
 
 
 @router.post("/jobs/batch", response_model=BatchCreateResponse, status_code=201)
@@ -142,8 +153,13 @@ def jobs_batch_create(
 
 
 @router.get("/jobs/{job_id}", response_model=JobDetailResponse)
-def jobs_detail(job_id: str, session: Session = Depends(get_db), _user: User = Depends(get_current_user)) -> JobDetailResponse:
-    return build_job_detail(get_job_or_404(session, job_id))
+def jobs_detail(
+    job_id: str,
+    session: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+    _user: User = Depends(get_current_user),
+) -> JobDetailResponse:
+    return build_job_detail(get_job_or_404(session, job_id), settings)
 
 
 @router.post("/jobs/{job_id}/cancel", response_model=JobMutationResponse)

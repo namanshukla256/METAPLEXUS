@@ -10,6 +10,7 @@ from app.core.errors import ApiError
 from app.core.enums import FileRole
 from app.db.models import Job, JobFile
 from app.services.docker_runtime import run_container_job
+from app.services.runtime_config import get_job_runtime_config
 
 
 def build_kraken2_command(
@@ -37,6 +38,7 @@ def build_kraken2_command(
             code="job_file_missing",
             message="The job is missing its primary FASTQ input.",
         )
+    runtime_config = get_job_runtime_config(job, settings)
     command = [
         "kraken2",
         "--db",
@@ -47,7 +49,7 @@ def build_kraken2_command(
         "/output/output.txt",
         "--use-names",
         "--threads",
-        str(settings.kraken2_threads),
+        str(runtime_config.cpu_cores),
     ]
     if read_2 is not None:
         command.append("--paired")
@@ -68,6 +70,7 @@ def run_mock_job(job: Job, settings: Settings, log_path: Path) -> tuple[Path, Pa
     output_dir = Path(job.output_dir)
     report_path = output_dir / "report.txt"
     output_path = output_dir / "output.txt"
+    runtime_config = get_job_runtime_config(job, settings)
     rng = random.Random(f"{job.id}:{job.sample_name}:{job.attempt_count}")
     total_reads = 100000
     unclassified = 18000 + rng.randint(0, 2000)
@@ -98,6 +101,9 @@ def run_mock_job(job: Job, settings: Settings, log_path: Path) -> tuple[Path, Pa
                 f"job_id={job.id}",
                 f"sample_name={job.sample_name}",
                 f"runner_mode={job.runner_mode.value}",
+                f"hardware_profile={runtime_config.hardware_profile.value}",
+                f"cpu_cores={runtime_config.cpu_cores}",
+                f"memory_gb={runtime_config.memory_gb if runtime_config.memory_gb is not None else 'unlimited'}",
             ]
         )
         + "\n",
@@ -114,6 +120,7 @@ def run_kraken2_job(
 ) -> tuple[Path, Path]:
     read_files = [job_file for job_file in job.files if job_file.role in {FileRole.READ_1, FileRole.READ_2}]
     image, command, volumes = build_kraken2_command(settings, job, read_files)
+    runtime_config = get_job_runtime_config(job, settings)
     report_path = Path(job.output_dir) / "report.txt"
     output_path = Path(job.output_dir) / "output.txt"
 
@@ -132,6 +139,8 @@ def run_kraken2_job(
         volumes=volumes,
         description="Kraken2",
         platform=settings.kraken2_platform,
+        cpu_cores=runtime_config.cpu_cores,
+        memory_gb=runtime_config.memory_gb,
         error_label="Kraken2",
         cancel_message="Running Kraken2 process was canceled.",
         on_started=_on_started,

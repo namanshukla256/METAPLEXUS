@@ -25,6 +25,13 @@ export function useDatabasesQuery() {
   });
 }
 
+export function useRuntimeOptionsQuery() {
+  return useQuery({
+    queryKey: ["runtime-options"],
+    queryFn: () => apiRequest("/runtime-options"),
+  });
+}
+
 export function useJobsQuery(options = {}) {
   return useQuery({
     queryKey: ["jobs"],

@@ -2027,6 +2027,12 @@ textarea {
   font-size: 0.8rem;
 }
 
+.batch-shared-row .text-input {
+  max-width: 120px;
+  min-height: 34px;
+  font-size: 0.8rem;
+}
+
 .batch-shared-row .secondary-button {
   font-size: 0.76rem;
   padding: 5px 10px;

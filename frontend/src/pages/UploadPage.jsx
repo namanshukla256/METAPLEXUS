@@ -5,7 +5,20 @@ import { BatchSampleTable } from "../components/BatchSampleTable";
 import { FileCard } from "../components/FileCard";
 import { UploadDropzone } from "../components/UploadDropzone";
 import { NewProjectModal } from "../components/NewProjectModal";
-import { useBatchCreateMutation, useCreateJobMutation, useDatabasesQuery, useProjectsQuery } from "../hooks/queries";
+import {
+  useBatchCreateMutation,
+  useCreateJobMutation,
+  useDatabasesQuery,
+  useProjectsQuery,
+  useRuntimeOptionsQuery,
+} from "../hooks/queries";
+import {
+  cloneRuntimeConfig,
+  formatHardwareProfile,
+  formatRuntimeSummary,
+  getRuntimeConfigForProfile,
+  updateRuntimeField,
+} from "../lib/runtimeConfig";
 import { analyseBatchFiles, analyseSelectedFiles } from "../lib/upload";
 
 const sampleTypes = ["Control", "Environmental", "Clinical", "Rumen", "Gut", "Virome", "Other"];
@@ -14,6 +27,7 @@ const hostOptions = ["None", "Human", "Cattle", "Mouse", "Custom"];
 export function UploadPage() {
   const navigate = useNavigate();
   const databasesQuery = useDatabasesQuery();
+  const runtimeOptionsQuery = useRuntimeOptionsQuery();
   const createJobMutation = useCreateJobMutation();
   const batchMutation = useBatchCreateMutation();
   const [selectedFiles, setSelectedFiles] = useState([]);
@@ -23,6 +37,7 @@ export function UploadPage() {
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [analysisTools, setAnalysisTools] = useState(["kraken2"]);
+  const [runtimeSeeded, setRuntimeSeeded] = useState(false);
   const [formValues, setFormValues] = useState({
     sample_name: "",
     sample_type: "Control",
@@ -30,10 +45,17 @@ export function UploadPage() {
     notes: "",
     database_key: "",
   });
+  const [singleRuntimeConfig, setSingleRuntimeConfig] = useState(() => cloneRuntimeConfig());
 
   // Batch state
   const [batchMetadata, setBatchMetadata] = useState([]);
-  const [sharedDefaults, setSharedDefaults] = useState({ sample_type: "WGS", host_label: "None", database_key: "", analysis_tools: ["kraken2"] });
+  const [sharedDefaults, setSharedDefaults] = useState({
+    sample_type: "WGS",
+    host_label: "None",
+    database_key: "",
+    analysis_tools: ["kraken2"],
+    runtime_config: cloneRuntimeConfig(),
+  });
   const [batchResult, setBatchResult] = useState(null);
 
   const analysis = useMemo(() => analyseSelectedFiles(selectedFiles), [selectedFiles]);
@@ -69,6 +91,7 @@ export function UploadPage() {
         host_label: sharedDefaults.host_label,
         database_key: defaultDb,
         analysis_tools: analysisTools,
+        runtime_config: cloneRuntimeConfig(sharedDefaults.runtime_config),
         read_1_filename: p.r1?.name || "",
         read_2_filename: p.r2?.name || null,
       })));
@@ -92,6 +115,19 @@ export function UploadPage() {
     }
   }, [analysis.sampleNameSuggestion, formValues.sample_name, mode]);
 
+  useEffect(() => {
+    if (!runtimeOptionsQuery.data || runtimeSeeded) {
+      return;
+    }
+    const defaultRuntimeConfig = cloneRuntimeConfig(runtimeOptionsQuery.data.default_config);
+    setSingleRuntimeConfig(defaultRuntimeConfig);
+    setSharedDefaults((current) => ({
+      ...current,
+      runtime_config: cloneRuntimeConfig(defaultRuntimeConfig),
+    }));
+    setRuntimeSeeded(true);
+  }, [runtimeOptionsQuery.data, runtimeSeeded]);
+
   function updateField(e) {
     const { name, value } = e.target;
     setFormValues((c) => ({ ...c, [name]: value }));
@@ -106,6 +142,7 @@ export function UploadPage() {
     formData.set("notes", formValues.notes);
     formData.set("database_key", formValues.database_key);
     formData.set("analysis_tools", analysisTools.join(","));
+    formData.set("runtime_config_json", JSON.stringify(singleRuntimeConfig));
     if (selectedProjectId) formData.set("project_id", selectedProjectId);
     if (readType === "long") formData.set("input_type", "long_read");
     formData.set("read_1", analysis.fileMap.read_1 || analysis.fileMap.read_2);
@@ -149,8 +186,8 @@ export function UploadPage() {
     !batchMutation.isPending;
   const krakenDbMissing = hasKraken2 && !databasesQuery.data?.items?.length;
 
-  if (databasesQuery.isLoading) {
-    return <div className="panel-note">Loading configured databases...</div>;
+  if (databasesQuery.isLoading || runtimeOptionsQuery.isLoading) {
+    return <div className="panel-note">Loading configured analysis options...</div>;
   }
 
   return (
@@ -251,6 +288,8 @@ export function UploadPage() {
               onChange={setBatchMetadata}
               sharedDefaults={sharedDefaults}
               onSharedChange={setSharedDefaults}
+              databases={databasesQuery.data?.items || []}
+              runtimeOptions={runtimeOptionsQuery.data}
             />
           </section>
 
@@ -317,6 +356,47 @@ export function UploadPage() {
               <span className="field-label">Notes</span>
               <textarea className="textarea-input" name="notes" value={formValues.notes} onChange={updateField} />
             </label>
+            <div className="panel-title">Hardware / Runtime</div>
+            <div className="form-grid">
+              <label className="field">
+                <span className="field-label">Hardware profile</span>
+                <select
+                  aria-label="Hardware profile"
+                  className="select-input"
+                  value={singleRuntimeConfig.hardware_profile}
+                  onChange={(e) => setSingleRuntimeConfig(getRuntimeConfigForProfile(runtimeOptionsQuery.data, e.target.value))}
+                >
+                  {Object.keys(runtimeOptionsQuery.data?.presets || {}).map((profile) => (
+                    <option key={profile} value={profile}>{formatHardwareProfile(profile)}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">CPU cores</span>
+                <input
+                  aria-label="CPU cores"
+                  className="text-input"
+                  inputMode="numeric"
+                  min="1"
+                  type="number"
+                  value={singleRuntimeConfig.cpu_cores}
+                  onChange={(e) => setSingleRuntimeConfig((current) => updateRuntimeField(current, "cpu_cores", e.target.value))}
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Memory limit (GB)</span>
+                <input
+                  aria-label="Memory limit"
+                  className="text-input"
+                  inputMode="numeric"
+                  min="1"
+                  placeholder="No limit"
+                  type="number"
+                  value={singleRuntimeConfig.memory_gb ?? ""}
+                  onChange={(e) => setSingleRuntimeConfig((current) => updateRuntimeField(current, "memory_gb", e.target.value))}
+                />
+              </label>
+            </div>
             {createJobMutation.isError && (
               <div className="message-block danger">{createJobMutation.error.message}</div>
             )}
@@ -339,6 +419,14 @@ export function UploadPage() {
               <div className="sequence-row">
                 <span>Analysis tools</span>
                 <strong>{analysisTools.map(t => t === "kraken2" ? "Kraken2" : "EsViritu").join(", ")}</strong>
+              </div>
+              <div className="sequence-row">
+                <span>Hardware profile</span>
+                <strong>{formatHardwareProfile(singleRuntimeConfig.hardware_profile)}</strong>
+              </div>
+              <div className="sequence-row">
+                <span>Runtime</span>
+                <strong>{formatRuntimeSummary(singleRuntimeConfig)}</strong>
               </div>
               {hasKraken2 && (
                 <div className="sequence-row">

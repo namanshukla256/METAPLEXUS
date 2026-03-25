@@ -6,13 +6,21 @@ import { JobsPage } from "./JobsPage";
 const useJobsQuery = vi.fn();
 const useCancelJobMutation = vi.fn();
 const useRetryJobMutation = vi.fn();
+const useDeleteJobMutation = vi.fn();
+const useProjectsQuery = vi.fn();
 
-vi.mock("../hooks/queries", () => ({
-  ACTIVE_JOB_STATUSES: new Set(["pending", "queued", "running", "parsing"]),
-  useJobsQuery: (options) => useJobsQuery(options),
-  useCancelJobMutation: () => useCancelJobMutation(),
-  useRetryJobMutation: () => useRetryJobMutation(),
-}));
+vi.mock("../hooks/queries", async () => {
+  const actual = await vi.importActual("../hooks/queries");
+  return {
+    ...actual,
+    ACTIVE_JOB_STATUSES: new Set(["pending", "queued", "running", "parsing"]),
+    useJobsQuery: (options) => useJobsQuery(options),
+    useCancelJobMutation: () => useCancelJobMutation(),
+    useRetryJobMutation: () => useRetryJobMutation(),
+    useDeleteJobMutation: () => useDeleteJobMutation(),
+    useProjectsQuery: () => useProjectsQuery(),
+  };
+});
 
 const jobsPayload = {
   items: [
@@ -48,11 +56,13 @@ describe("JobsPage", () => {
     });
     useCancelJobMutation.mockReturnValue({ mutate: vi.fn() });
     useRetryJobMutation.mockReturnValue({ mutate: vi.fn() });
+    useDeleteJobMutation.mockReturnValue({ mutate: vi.fn() });
+    useProjectsQuery.mockReturnValue({ data: { items: [] } });
   });
 
   it("filters jobs by search and status chips", async () => {
     renderRoute(<JobsPage />, { route: "/jobs", path: "/jobs" });
-    fireEvent.change(screen.getByPlaceholderText(/search sample name/i), {
+    fireEvent.change(screen.getByPlaceholderText(/search sample name, database, host, or status/i), {
       target: { value: "beta" },
     });
     await waitFor(() => expect(screen.queryByText("alpha_sample")).not.toBeInTheDocument());

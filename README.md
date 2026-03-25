@@ -233,8 +233,14 @@ npm.cmd run dev
 1. Go to **Upload / Import**
 2. Drop FASTQ files (`.fastq`, `.fq`, `.fastq.gz`, `.fq.gz`)
 3. Select analysis tools: **Kraken2**, **EsViritu**, or both
-4. Select read type: **Short Read** (Illumina) or **Long Read** (ONT/PacBio)
-5. Fill in sample metadata and submit
+4. Choose a hardware profile and adjust per-job CPU or memory limits if needed
+5. Select read type: **Short Read** (Illumina) or **Long Read** (ONT/PacBio)
+6. Fill in sample metadata and submit
+
+Notes:
+
+- New jobs start from the backend default runtime config, which is seeded from `KRAKEN2_THREADS`.
+- Hardware presets are quick-start values; changing CPU or memory manually switches the job to a custom runtime profile.
 
 ### View Results
 

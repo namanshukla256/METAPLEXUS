@@ -9,6 +9,7 @@ from app.core.errors import ApiError
 from app.core.enums import FileRole
 from app.db.models import Job, JobFile
 from app.services.docker_runtime import run_container_job
+from app.services.runtime_config import get_job_runtime_config
 
 
 def build_esviritu_command(
@@ -77,6 +78,7 @@ def run_esviritu_job(
         if job_file.role in {FileRole.READ_1, FileRole.READ_2}
     ]
     image, command, volumes, environment = build_esviritu_command(settings, job, read_files)
+    runtime_config = get_job_runtime_config(job, settings)
     esviritu_output_dir = Path(job.output_dir) / "esviritu"
     esviritu_output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -96,6 +98,8 @@ def run_esviritu_job(
         description="EsViritu",
         platform=settings.esviritu_platform,
         environment=environment,
+        cpu_cores=runtime_config.cpu_cores,
+        memory_gb=runtime_config.memory_gb,
         error_label="EsViritu",
         cancel_message="Running EsViritu process was canceled.",
         on_started=_on_started,

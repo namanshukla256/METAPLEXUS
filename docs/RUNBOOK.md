@@ -75,6 +75,7 @@ DATA_DIR=../data
 DATABASE_URL=sqlite:///../data/metaplexus.db
 RUNNER_MODE=mock
 KRAKEN2_DB_ROOT=../data
+# Seeds the default per-job CPU runtime config shown in Upload / Import.
 KRAKEN2_THREADS=8
 KRAKEN2_IMAGE=staphb/kraken2:latest
 KRAKEN2_PLATFORM=linux/amd64
@@ -173,6 +174,11 @@ Use this for normal development:
 2. Start worker with `RUNNER_MODE=mock`.
 3. Start frontend.
 4. Upload files in the UI or seed fixture jobs.
+
+Runtime notes:
+
+1. Hardware profile, CPU cores, and optional memory limits are stored per job.
+2. If you do not override CPU cores in the UI, the default comes from `KRAKEN2_THREADS`.
 
 ### Real Kraken2 Workflow
 

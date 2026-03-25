@@ -20,8 +20,10 @@ from app.schemas.dashboard import DashboardDistributionResponse, DashboardRespon
 from app.schemas.databases import DatabaseListResponse, DatabaseOptionResponse
 from app.schemas.jobs import ArtifactResponse, JobDetailResponse, JobFileResponse, JobListItemResponse, JobListResponse, JobMutationResponse, JobStepResponse
 from app.schemas.results import ResultsSummaryResponse, ResultsTableResponse, ToolResultSummary
+from app.schemas.runtime import JobRuntimeConfigInput
 from app.services.parser import ParseOutput
 from app.services.paths import ensure_job_directories
+from app.services.runtime_config import get_job_runtime_config, resolve_runtime_config
 from app.services.uploads import build_stored_name, detect_fastq_extension, is_gzipped_filename, save_upload, validate_paired_filenames
 
 
@@ -75,6 +77,7 @@ def create_job(
     read_1: UploadFile,
     read_2: UploadFile | None,
     analysis_tools: list[str] | None = None,
+    runtime_config: JobRuntimeConfigInput | None = None,
     input_type_override: str | None = None,
     user_id: int | None = None,
     project_id: int | None = None,
@@ -126,6 +129,7 @@ def create_job(
 
     job_id = str(uuid4())
     paths = ensure_job_directories(job_id, settings)
+    resolved_runtime_config = resolve_runtime_config(settings, runtime_config)
     try:
         stored_read_1 = paths.input_dir / build_stored_name(FileRole.READ_1.value, read_1_name)
         size_1 = save_upload(read_1, stored_read_1)
@@ -200,6 +204,7 @@ def create_job(
             notes=notes.strip() if notes else None,
             database_key=database_key.strip() if database_key else "",
             analysis_tools=analysis_tools,
+            runtime_config=resolved_runtime_config.model_dump(mode="json"),
             input_type=input_type,
             status=JobStatus.QUEUED,
             runner_mode=RunnerMode(settings.runner_mode.value),
@@ -253,6 +258,7 @@ def create_batch_jobs(
                 read_1=r1_file,
                 read_2=r2_file,
                 analysis_tools=entry.get("analysis_tools", [AnalysisTool.KRAKEN2.value]),
+                runtime_config=entry.get("runtime_config"),
             )
             created.append(BatchJobCreated(id=job_detail.id, sample_name=name, status=job_detail.status))
         except Exception as exc:
@@ -295,7 +301,14 @@ def set_step_status(
             return
 
 
-def list_jobs(session: Session, status: JobStatus | None, search: str | None, *, project_id: int | None = None) -> JobListResponse:
+def list_jobs(
+    session: Session,
+    status: JobStatus | None,
+    search: str | None,
+    settings: Settings,
+    *,
+    project_id: int | None = None,
+) -> JobListResponse:
     from app.db.models import Project
     statement = (
         select(Job, JobResult.classified_percent, JobResult.top_taxon_name, Project.name.label("project_name"))
@@ -329,6 +342,7 @@ def list_jobs(session: Session, status: JobStatus | None, search: str | None, *,
             project_id=job.project_id,
             project_name=project_name,
             analysis_tools=job.analysis_tools or ["kraken2"],
+            runtime_config=get_job_runtime_config(job, settings),
             input_type=job.input_type.value,
             status=job.status.value,
             runner_mode=job.runner_mode.value,
@@ -383,7 +397,7 @@ def get_dashboard(session: Session, settings: Settings) -> DashboardResponse:
             func.avg(JobResult.classified_percent),
         ).outerjoin(JobResult, JobResult.job_id == Job.id)
     ).one()
-    recent_items = list_jobs(session, None, None).items[:8]
+    recent_items = list_jobs(session, None, None, settings).items[:8]
     completed_results = session.execute(
         select(JobResult)
         .join(Job, Job.id == JobResult.job_id)
@@ -504,7 +518,7 @@ def _get_primary_result(job: Job) -> JobResult | None:
     return job.results[0]
 
 
-def build_job_detail(job: Job) -> JobDetailResponse:
+def build_job_detail(job: Job, settings: Settings) -> JobDetailResponse:
     result_snapshot = None
     primary = _get_primary_result(job)
     if primary is not None:
@@ -527,6 +541,7 @@ def build_job_detail(job: Job) -> JobDetailResponse:
         project_id=job.project_id,
         project_name=job.project.name if job.project else None,
         analysis_tools=job.analysis_tools or ["kraken2"],
+        runtime_config=get_job_runtime_config(job, settings),
         input_type=job.input_type.value,
         status=job.status.value,
         runner_mode=job.runner_mode.value,

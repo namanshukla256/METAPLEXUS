@@ -1,4 +1,5 @@
 from app.schemas.common import ApiModel
+from app.schemas.runtime import JobRuntimeConfigInput
 
 
 class BatchSampleEntry(ApiModel):
@@ -7,6 +8,7 @@ class BatchSampleEntry(ApiModel):
     host_label: str
     database_key: str = ""
     analysis_tools: list[str] = ["kraken2"]
+    runtime_config: JobRuntimeConfigInput | None = None
     notes: str | None = None
     read_1_filename: str
     read_2_filename: str | None = None

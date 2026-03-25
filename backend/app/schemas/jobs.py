@@ -4,6 +4,7 @@ from typing import Any
 from pydantic import Field
 
 from app.schemas.common import ApiModel
+from app.schemas.runtime import JobRuntimeConfig
 
 
 class JobFileResponse(ApiModel):
@@ -49,6 +50,7 @@ class JobListItemResponse(ApiModel):
     project_id: int | None = None
     project_name: str | None = None
     analysis_tools: list[str] = Field(default_factory=lambda: ["kraken2"])
+    runtime_config: JobRuntimeConfig
     input_type: str
     status: str
     runner_mode: str
@@ -77,6 +79,7 @@ class JobDetailResponse(ApiModel):
     project_id: int | None = None
     project_name: str | None = None
     analysis_tools: list[str] = Field(default_factory=lambda: ["kraken2"])
+    runtime_config: JobRuntimeConfig
     input_type: str
     status: str
     runner_mode: str
@@ -97,4 +100,3 @@ class JobMutationResponse(ApiModel):
     id: str
     status: str
     message: str
-

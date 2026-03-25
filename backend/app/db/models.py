@@ -75,6 +75,7 @@ class Job(Base):
     notes: Mapped[str | None] = mapped_column(Text())
     database_key: Mapped[str] = mapped_column(String(255))
     analysis_tools: Mapped[dict[str, Any]] = mapped_column(JSON, default=lambda: ["kraken2"])
+    runtime_config: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     input_type: Mapped[InputType] = mapped_column(enum_column(InputType, "input_type"))
     status: Mapped[JobStatus] = mapped_column(enum_column(JobStatus, "job_status"))
     runner_mode: Mapped[RunnerMode] = mapped_column(enum_column(RunnerMode, "runner_mode"))
@@ -228,4 +229,3 @@ class JobArtifact(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), default=datetime.utcnow)
 
     job: Mapped[Job] = relationship(back_populates="artifacts")
-

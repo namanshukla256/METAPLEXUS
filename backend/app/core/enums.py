@@ -30,6 +30,13 @@ class AnalysisTool(str, Enum):
     ESVIRITU = "esviritu"
 
 
+class HardwareProfile(str, Enum):
+    LOW = "low"
+    STANDARD = "standard"
+    HIGH = "high"
+    CUSTOM = "custom"
+
+
 class FileRole(str, Enum):
     READ_1 = "read_1"
     READ_2 = "read_2"
@@ -65,4 +72,3 @@ class StepName(str, Enum):
     ESVIRITU = "esviritu"
     PARSE_ESVIRITU = "parse_esviritu"
     PUBLISH = "publish"
-

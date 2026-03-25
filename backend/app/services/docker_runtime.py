@@ -71,6 +71,8 @@ def run_container_job(
     description: str,
     platform: str | None = None,
     environment: dict[str, str] | None = None,
+    cpu_cores: int | None = None,
+    memory_gb: int | None = None,
     error_label: str,
     cancel_message: str,
     on_started: Callable[[int | None], None] | None = None,
@@ -105,6 +107,13 @@ def run_container_job(
                 run_kwargs["platform"] = platform
             if environment:
                 run_kwargs["environment"] = environment
+            if cpu_cores is not None:
+                run_kwargs["nano_cpus"] = int(cpu_cores * 1_000_000_000)
+                log_handle.write(f"cpu_cores={cpu_cores}\n")
+            if memory_gb is not None:
+                run_kwargs["mem_limit"] = f"{memory_gb}g"
+                log_handle.write(f"memory_gb={memory_gb}\n")
+            log_handle.write("\n")
 
             container = client.containers.run(**run_kwargs)
             container.reload()

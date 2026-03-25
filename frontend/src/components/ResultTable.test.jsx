@@ -39,7 +39,7 @@ describe("ResultTable", () => {
     expect(screen.getByText("Escherichia coli")).toBeInTheDocument();
     expect(screen.getByText("Proteobacteria")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByPlaceholderText(/search taxon name/i), {
+    fireEvent.change(screen.getByPlaceholderText(/type to filter results/i), {
       target: { value: "escherichia" },
     });
     expect(screen.getByText("Escherichia coli")).toBeInTheDocument();

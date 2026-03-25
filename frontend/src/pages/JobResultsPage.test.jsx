@@ -7,18 +7,28 @@ const useJobDetailQuery = vi.fn();
 const useResultsSummaryQuery = vi.fn();
 const useResultsTableQuery = vi.fn();
 const useRetryJobMutation = vi.fn();
+const useDeleteJobMutation = vi.fn();
+const useCancelJobMutation = vi.fn();
 
-vi.mock("../hooks/queries", () => ({
-  ACTIVE_JOB_STATUSES: new Set(["pending", "queued", "running", "parsing"]),
-  useJobDetailQuery: (jobId, options) => useJobDetailQuery(jobId, options),
-  useResultsSummaryQuery: (jobId, options) => useResultsSummaryQuery(jobId, options),
-  useResultsTableQuery: (params, options) => useResultsTableQuery(params, options),
-  useRetryJobMutation: () => useRetryJobMutation(),
-}));
+vi.mock("../hooks/queries", async () => {
+  const actual = await vi.importActual("../hooks/queries");
+  return {
+    ...actual,
+    ACTIVE_JOB_STATUSES: new Set(["pending", "queued", "running", "parsing"]),
+    useJobDetailQuery: (jobId, options) => useJobDetailQuery(jobId, options),
+    useResultsSummaryQuery: (jobId, options) => useResultsSummaryQuery(jobId, options),
+    useResultsTableQuery: (params, options) => useResultsTableQuery(params, options),
+    useRetryJobMutation: () => useRetryJobMutation(),
+    useDeleteJobMutation: () => useDeleteJobMutation(),
+    useCancelJobMutation: () => useCancelJobMutation(),
+  };
+});
 
 describe("JobResultsPage", () => {
   beforeEach(() => {
     useRetryJobMutation.mockReturnValue({ mutate: vi.fn() });
+    useDeleteJobMutation.mockReturnValue({ mutate: vi.fn() });
+    useCancelJobMutation.mockReturnValue({ mutate: vi.fn() });
   });
 
   it("renders the not-ready state for running jobs", () => {
@@ -81,9 +91,9 @@ describe("JobResultsPage", () => {
     });
 
     renderRoute(<JobResultsPage />, { route: "/jobs/job-1", path: "/jobs/:id" });
-    expect(screen.getByText(/most classified reads map to/i)).toBeInTheDocument();
-    expect(screen.getByText("Escherichia coli")).toBeInTheDocument();
-    expect(screen.getByText(/result table/i)).toBeInTheDocument();
+    expect(screen.getByText(/total reads/i)).toBeInTheDocument();
+    expect(screen.getAllByText("Escherichia coli")).toHaveLength(2);
+    expect(screen.getByText(/complete result table/i)).toBeInTheDocument();
   });
 
   it("renders retry controls for failed jobs", () => {
